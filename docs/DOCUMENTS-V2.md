@@ -1,6 +1,6 @@
 # V2 · Document extraction
 
-**Status: design and verification.** [Milestone](https://github.com/rocktrees/viyoo/milestone/1)
+**Status: [experimental PDF reader](../adapters/pdf/README.md).** [Milestone](https://github.com/rocktrees/viyoo/milestone/1)
 tracks each change. V1 HTML behavior is the compatibility baseline. V2 starts
 with an optional, offline PDF reader. Installing or running the browser must
 continue to work without a PDF dependency.

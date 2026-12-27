@@ -1,0 +1,6 @@
+# CPython on Linux (glibc) and macOS, x86-64 and ARM64. Wheel-only install.
+pypdfium2==5.16.1 \
+    --hash=sha256:246cf71341f33834457aa06832d7814764848cbc8ebd3ca846931cb7c00215e9 \
+    --hash=sha256:b2fd874c439ec9118c63520b7c6ac46fad4e161d0193698e55e077e9d4f3ddc5 \
+    --hash=sha256:79cdfe0c2eb9c51748742f644530493199f7e3714a4eff906e895ac2b7c447cc \
+    --hash=sha256:d0267f03985910f8e43e7b59047a8e89a26c64d842c7f30e3328f560edcb2f98
