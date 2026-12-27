@@ -90,3 +90,37 @@ bytes. Transport limits still apply.
 
 Run `python3 -B tests/smoke/grids.py out/bin/blood-browser` for offline
 examples, including malformed spans and hidden alternate data.
+
+## Check legacy row references
+
+Some older HTML-to-text collectors omitted the separator between adjacent
+cells. Use the optional Python [row lookup](../tools/row_evidence.py) only
+when reconciling those references. It consumes an existing clean pair
+with grids. No changes to the renderer, network requests or default outputs
+are needed. For example, given a temperature table with the two cells
+`West` and `-12 °C`, an old reference may have stored `West-12 °C`.
+
+```python
+from tools.row_evidence import locate_rows
+
+location, = locate_rows(bundle, ["West-12 °C"])
+if location is not None:
+    grid = bundle["grids"][location.grid]
+    row = grid["rows"][location.row]
+    cells = [c for c in grid["cells"] if c["row"] == location.row]
+```
+
+The match must cover every nonblank cell in a single complete body row
+of a grid with headers. The lookup skips rows with blanks or spans, a
+held grid and a pair carrying warnings. Duplicate keys among eligible
+rows produce no result, including collisions such as `1 | 23` and
+`12 | 3`. Keys use NFC, whitespace collapse inside each cell and exact
+case. Boundary positions use Unicode characters in that normalized key.
+They are not byte offsets into the source document.
+
+This is a review aid only. Check page `grid_warnings`, table
+`context_warnings`, the heading, caption, row and column headers, units
+and surrounding qualifiers before using any value. A location never
+proves a concatenated number or supplies a missing label. Keep the
+original values separate. Run `python3 -B tests/smoke/test_row_lookup.py`
+for the standalone checks.
