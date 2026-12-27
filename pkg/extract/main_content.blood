@@ -56,15 +56,19 @@ priv fn document_noise(d: dom.Document, n: base.NodeId, tag: Tag, strict: bool) 
         let p = d.nodes[n.ix].parent
         if p.is_some() && d.is_element(p, base.atom.BODY) { return true }
     }
+    !noise_token(d, n, strict).is_empty()
+}
+
+priv fn noise_token(d: dom.Document, n: base.NodeId, strict: bool) -> str {
     for key in [base.atom.ID, base.atom.CLASS] {
         let v: view str = attr_or(d, n, key)
         if v.is_empty() { continue }
         for token in words(std.text.ascii_lower_str(base.own(v))) {
-            if token is "navbar" | "breadcrumbs" | "breadcrumb" | "cookie-banner" | "cookie-consent" | "share-buttons" | "related-posts" | "ads" | "menu" | "pagination" { return true }
-            if strict && token is "widget" | "sidebar" | "comments" | "popup" | "overlay" { return true }
+            if token is "navbar" | "breadcrumbs" | "breadcrumb" | "cookie-banner" | "cookie-consent" | "share-buttons" | "related-posts" | "ads" | "menu" | "pagination" { return token.clone() }
+            if strict && token is "widget" | "sidebar" | "comments" | "popup" | "overlay" { return token.clone() }
         }
     }
-    false
+    ""
 }
 
 priv fn noise(d: dom.Document, n: base.NodeId) -> bool {

@@ -493,18 +493,24 @@ pub fn check_job(j: Job) fails { ApiError } {
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
     let records = j.outputs.contains(.Tables)
     let grids = j.outputs.contains(.Grids)
-    let omissions = j.outputs.contains(.Omissions)
+    let forms = j.outputs.contains(.FormProse) || j.outputs.contains(.Context)
+    if forms && (j.html.is_none() || j.scripts || !j.actions.is_empty() || !j.clean_document || j.outputs.len() != 3) {
+        fail bad("form_prose or context requires static HTML, JavaScript off, no actions and clean_document with markdown and text")
+    }
+    let passages = j.outputs.contains(.Passages)
+    if passages && j.outputs.contains(.Omissions) { fail bad("passages already includes omissions") }
+    let omissions = j.outputs.contains(.Omissions) || passages
     if omissions && (!j.clean_document || records || grids) {
-        fail bad("omissions requires clean_document with only markdown and text")
+        fail bad("omissions or passages require clean_document with only markdown and text")
     }
     if grids && (!j.clean_document || records) { fail bad("grids requires clean_document and cannot be combined with tables") }
     if records && !j.clean_document { fail bad("tables in render requires clean_document, markdown and text") }
     if j.clean_document {
-        let size = if records || grids || omissions { 3 } else { 2 }
+        let size = if records || grids || omissions || forms { 3 } else { 2 }
         let pair = j.what is .Render && j.outputs.len() == size && j.outputs.contains(.Markdown) && j.outputs.contains(.Text)
         let grids_only = grids && j.outputs.len() == 1
         if (!(j.what is .Markdown) && !pair && !grids_only) || j.prefer_markdown || j.main_only || j.article_only {
-            fail bad("clean_document requires markdown, render with grids, or render with markdown, text and optional tables, grids or omissions, without prefer_markdown, main_only or article_only")
+            fail bad("clean_document requires markdown, render with grids, or render with markdown, text and optional tables, grids, omissions, passages, form_prose or context, without prefer_markdown, main_only or article_only")
         }
     }
     if j.article_only && (!(j.what is .Markdown) || j.prefer_markdown || j.main_only) {

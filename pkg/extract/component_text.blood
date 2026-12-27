@@ -1,0 +1,130 @@
+/// Isolated static light DOM for review. Component state is unknown.
+namespace extract
+
+priv struct ComponentBudget {
+    visits: u64 = 16384
+    budget: u64 = 131072
+}
+
+priv struct ComponentRun {
+    value: Plain = Plain { bytes: std.bytes.Bytes.new() }
+    first: u32 = 0
+    last: u32 = 0
+}
+
+priv fn component_close(mut run: ComponentRun, mut out: ContextReport, gap: base.NodeId,
+    top: base.NodeId, slot: u32, hint: str, interrupted: bool) {
+    if run.first == 0 { return }
+    if out.components.len() >= 1024 { out.components_truncated = true; return }
+    out.components.push(ComponentText { node:top.ix, gap_node:gap.ix, slot_node:slot, hint:hint.clone(), interrupted,
+        first_node:run.first, last_node:run.last, text:run.value.bytes.into_str_lossy() })
+    run = ComponentRun {}
+}
+
+/// Closed text vocabulary. A focusable superscript cuts the run. Never copy
+/// the control, infer its meaning or join the two sides of the interruption.
+priv fn component_run(mut s: ComponentBudget, mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>,
+    gap: base.NodeId, top: base.NodeId, tags: [Tag], known: [ClassFlag], hint: str) -> str {
+    if !(hint is "p" | "span" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") { return "component_other" }
+    let slot: u32 = 0
+    let ancestor = top
+    while ancestor != gap {
+        if s.visits == 0 { out.components_truncated = true; return "component_limit" }
+        s.visits -= 1
+        ancestor = d.nodes[ancestor.ix].parent
+        if d.has_attr(ancestor,base.atom.SLOT) { slot = ancestor.ix; break }
+    }
+    let run = ComponentRun {}
+    let interrupted = false
+    let before = out.components.len()
+    let n = top
+    while n.is_some() && !out.components_truncated {
+        if s.visits == 0 { out.components_truncated = true; return "component_limit" }
+        s.visits -= 1
+        let x: view dom.Node = d.nodes[n.ix]
+        if x.kind is .Element {
+            let tag = tag_of(tags,x)
+            if !(x.ns is .Html) || x.shadow.is_some() { return "component_structure" }
+            if tag is .Sup && d.has_attr(n,base.atom.TABINDEX) {
+                interrupted = true
+                component_close(mut run,mut out,gap,top,slot,hint,true)
+                n = d.next_skipping(n,top)
+                continue
+            }
+            for attr in x.attrs {
+                if attr.name == base.atom.CLASS { continue }
+                if n == top && d.atoms.text(attr.name) is "as" | "variant" { continue }
+                return "component_attribute"
+            }
+            if n != top {
+                let single = tag is .P && x.parent == top && d.nodes[top.ix].first == n && x.next.is_none()
+                if !single && !(tag is .Em | .Strong | .Sub | .Sup | .Br) && x.name != base.atom.SPAN {
+                    return "component_structure"
+                }
+            }
+            if document_noise(d,n,tag,true) || !prose_visible(d,st,n,tag,known) { return "component_filtered" }
+            if tag is .Br && run.value.bytes.len() > 0 { run.value.lines = 1 }
+        } else if x.kind is .Text {
+            if x.text.len() > s.budget { out.components_truncated = true; return "component_limit" }
+            s.budget -= x.text.len()
+            let size = run.value.bytes.len()
+            plain_run(mut run.value,x.text,.Normal)
+            if run.value.bytes.len() > size {
+                if size == 0 { run.first = n.ix }
+                run.last = n.ix
+            }
+        } else { return "component_structure" }
+        n = d.next_in(n,top)
+    }
+    component_close(mut run,mut out,gap,top,slot,hint,interrupted)
+    if before == out.components.len() { return "component_empty" }
+    "component_text"
+}
+
+/// Only traverse explicit layout wrappers and ordinary divs. Sliders can
+/// contain inactive slides, so this is always unverified static source.
+priv fn component_layout(d: dom.Document, n: base.NodeId) -> bool {
+    let x: view dom.Node = d.nodes[n.ix]
+    let layout = x.name == base.atom.DIV
+    for attr in x.attrs {
+        if attr.name == base.atom.CLASS || attr.name == base.atom.ID { continue }
+        let name: view str = d.atoms.text(attr.name)
+        if x.name == base.atom.DIV {
+            if name is "data-hidden" | "data-inert" | "data-state" { return false }
+            if name == "slot" || name.starts_with("data-") { continue }
+            return false
+        }
+        if name is "inline" | "span" | "span-md" | "slide-count" { layout = true }
+        else if !(name is "initial-slide" | "size" | "theme" | "variant") { return false }
+    }
+    layout
+}
+
+priv fn component_gap(mut s: ComponentBudget, mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>,
+    top: base.NodeId, tags: [Tag], known: [ClassFlag]) -> str {
+    if out.components_truncated { return "component_limit" }
+    let n = top
+    let start = out.components.len()
+    while n.is_some() && !out.components_truncated {
+        if s.visits == 0 { out.components_truncated = true; return "component_limit" }
+        s.visits -= 1
+        let x: view dom.Node = d.nodes[n.ix]
+        let tag = tag_of(tags,x)
+        if x.kind is .Element && x.ns is .Html && x.shadow.is_none() &&
+            (x.name == base.atom.DIV || (tag is .Inline && d.atoms.text(x.name).contains("-"))) {
+            let hint = attr_text(d,n,"as")
+            if x.name != base.atom.DIV && !hint.is_empty() {
+                let before = out.components.len()
+                let status = component_run(mut s,mut out,d,st,top,n,tags,known,hint)
+                if status != "component_text" { out.components.truncate(before) }
+                if n == top { return status }
+            } else if component_layout(d,n) && !document_noise(d,n,tag,true) && prose_visible(d,st,n,tag,known) {
+                n = d.next_in(n,top)
+                continue
+            }
+        }
+        n = d.next_skipping(n,top)
+    }
+    if out.components_truncated { return "component_limit" }
+    if out.components.len() > start { "component_layout" } else { "component_other" }
+}

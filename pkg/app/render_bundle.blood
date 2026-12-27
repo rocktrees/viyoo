@@ -6,7 +6,10 @@ priv fn add_output(mut job: Job, name: str) fails { ApiError } {
         "tables" => .Tables
         "grids" => .Grids
         "omissions" => .Omissions
-        _ => fail bad("outputs: choose screenshot, markdown, html, text, data or clean document tables, grids or omissions")
+        "passages" => .Passages
+        "form_prose" => .FormProse
+        "context" => .Context
+        _ => fail bad("outputs: choose screenshot, markdown, html, text, data or clean document tables, grids, omissions, passages, form_prose or context")
     }
     if job.outputs.contains(kind) { fail bad("duplicate output") }
     job.outputs.push(kind)

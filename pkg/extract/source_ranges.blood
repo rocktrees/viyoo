@@ -1,0 +1,137 @@
+/// Assign text to a single reader event stream. Offsets refer to the existing
+/// UTF-8 clean text. No substring lookup or comparison of numeric DOM order.
+namespace extract
+
+@derive(std.Json)
+pub struct SourceRange {
+    pub group: u32
+    pub owner: u32
+    pub scope: u32
+    pub heading: u32
+    pub first_node: u32
+    pub last_node: u32
+    pub start_byte: u64
+    pub end_byte: u64
+    pub interrupted: bool
+}
+
+@derive(Copy)
+priv struct SourceFrame {
+    owner: u32 = 0
+    scope: u32 = 0
+    heading: u32 = 0
+    blocked: bool = false
+}
+
+priv struct SourceLog {
+    enabled: bool = false
+    truncated: bool = false
+    ranges: Vec<SourceRange> = []
+    stack: Vec<SourceFrame> = []
+    frame: SourceFrame = SourceFrame {}
+    group: u32 = 1
+    cut: bool = true
+    interrupted: bool = false
+    visits: u64 = 65536
+}
+
+/// An interrupted edge taints the group on both sides, even when the
+/// omitted qualifier is too short to cause a document-wide warning.
+priv fn source_boundary(mut log: SourceLog, gap: bool) {
+    if gap && !log.ranges.is_empty() {
+        let i = log.ranges.len()-1
+        if log.ranges[i].group == log.group { log.ranges[i].interrupted = true }
+    }
+    log.group += 1
+    log.cut = true
+    log.interrupted = gap
+}
+
+priv fn source_event(mut log: SourceLog, d: dom.Document, st: Option<view css.Styles>,
+    e: Event, known: [ClassFlag], marked: bool) {
+    if log.truncated { return }
+    if log.visits == 0 { log.truncated = true; return }
+    log.visits -= 1
+    if marked { source_boundary(mut log,true) }
+    let x: view dom.Node = d.nodes[e.n.ix]
+    if !(x.kind is .Element) { return }
+    if e.leave {
+        let prior = log.stack[log.stack.len()-1]
+        log.stack.truncate(log.stack.len()-1)
+        if log.frame.blocked != prior.blocked { source_boundary(mut log,true) }
+        else if log.frame.owner != prior.owner { source_boundary(mut log,false) }
+        else if e.tag is .Heading | .P { log.cut = true }
+        log.frame = prior
+        return
+    }
+    if log.stack.len() >= 256 { log.truncated = true; return }
+    log.stack.push(log.frame)
+    if log.frame.blocked { return }
+    let a = x.name
+    let landmark = a == base.atom.ARTICLE || a == base.atom.MAIN || a == base.atom.SECTION || e.tag is .Li
+    let role: view str = attr_or(d,e.n,base.atom.ROLE)
+    if e.mute || source_restricted(d,e.n) ||
+        (!role.is_empty() && !(role is "none" | "presentation") && !landmark && !(e.tag is .Heading)) ||
+        !prose_element(d,st,e.n,e.tag,known,false) {
+        log.frame.blocked = true
+        source_boundary(mut log,true)
+        return
+    }
+    if landmark || a == base.atom.DIV || a == base.atom.HEADER || e.tag is .Quote | .Ul | .Ol ||
+        (d.atoms.find("itemscope") is .Some(key) && d.has_attr(e.n,key)) {
+        source_boundary(mut log,false)
+        log.frame.owner = e.n.ix
+        if landmark { log.frame.scope = e.n.ix }
+    }
+    if e.tag is .Heading {
+        source_boundary(mut log,false)
+        log.frame.heading = e.n.ix
+    } else if e.tag is .P { log.cut = true }
+}
+
+priv fn source_token(mut log: SourceLog, n: base.NodeId, start: u64, end: u64) {
+    if log.truncated || log.frame.blocked || start == end { return }
+    if log.cut {
+        if log.ranges.len() >= 1024 { log.truncated = true; return }
+        log.ranges.push(SourceRange { group:log.group, owner:log.frame.owner, scope:log.frame.scope,
+            heading:log.frame.heading, first_node:n.ix, last_node:n.ix, start_byte:start,
+            end_byte:end, interrupted:log.interrupted })
+        log.cut = false
+    } else {
+        let i = log.ranges.len()-1
+        log.ranges[i].last_node = n.ix
+        log.ranges[i].end_byte = end
+    }
+}
+
+/// A strict layout class can hide an entire article. Reuse the bounded
+/// landmark reader on just that omission. Never relax other noise tokens.
+@derive(std.Json)
+pub struct ProtectedRun {
+    pub wrapper: u32
+    pub scope: u32
+    pub first_node: u32
+    pub last_node: u32
+    pub text: str
+}
+
+priv fn source_restricted(d: dom.Document, n: base.NodeId) -> bool {
+    if d.has_attr(n,base.atom.SLOT) || d.has_attr(n,base.atom.TABINDEX) { return true }
+    std.text.ascii_lower_str(base.own(attr_or(d,n,base.atom.ARIA_HIDDEN).trim_view())) == "true"
+}
+
+priv fn protected_wrapper(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId, known: [ClassFlag]) -> bool {
+    let x: view dom.Node = d.nodes[n.ix]
+    if !(x.ns is .Html) || x.shadow.is_some() || x.name != base.atom.DIV || source_restricted(d,n) ||
+        d.has_attr(n,base.atom.ROLE) || d.has_attr(n,base.atom.CONTENTEDITABLE) || d.has_attr(n,base.atom.ONCLICK) { return false }
+    if d.atoms.find("inert") is .Some(key) && d.has_attr(n,key) { return false }
+    if !noise_token(d,n,false).is_empty() { return false }
+    let layout = false
+    for key in [base.atom.ID,base.atom.CLASS] {
+        for word in words(std.text.ascii_lower_str(base.own(attr_or(d,n,key)))) {
+            if word is "comments" | "overlay" | "popup" { return false }
+            if word is "sidebar" | "widget" { layout = true }
+        }
+    }
+    layout && prose_visible(d,st,n,.Block,known)
+}

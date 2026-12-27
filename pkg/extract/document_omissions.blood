@@ -30,6 +30,7 @@ priv struct OmissionLog {
 priv fn locate_omission(mut r: Reader, d: dom.Document, n: base.NodeId, warning: str, partial: bool) {
     if !r.locations.enabled { return }
     if r.locations.items.len() >= 128 { r.locations.truncated = true; return }
+    if r.passages.enabled { r.passages.causes.push(omission_cause(d, n, warning, r.strict_classes)) }
     let root = if r.stack.is_empty() { n } else { r.stack[0].n }
     let scope = root
     let kind = "root"

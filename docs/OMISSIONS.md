@@ -41,7 +41,8 @@ Example response (node numbers may differ):
 
 - Request the three outputs in any order. A `selector` must match exactly
   one element. `omissions` cannot be requested by itself or with `grids`
-  or `tables`. Ordinary paired responses keep their four original fields.
+  or `tables`. For visible ranges and causes, request [passages](PASSAGES.md)
+  in place of `omissions`. Ordinary paired responses keep their four original fields.
 - Each entry marks one warning site in traversal order. `node` identifies
   the skipped subtree root or a visibility-suppressed table element.
   `scope_node` identifies the nearest enclosing `section`, `article` or

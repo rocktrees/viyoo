@@ -57,6 +57,22 @@ even when every cell is present.
 | [#7](https://github.com/rocktrees/blood-browser/pull/7), [#8](https://github.com/rocktrees/blood-browser/pull/8) | Contributor guide and hosted checks for the fork. |
 | [#9](https://github.com/rocktrees/blood-browser/pull/9) | Locate skipped content without exposing hidden text or relaxing fallback. |
 
+## Static HTML milestones
+
+This work proceeds alongside the [V2 document project](DOCUMENTS-V2.md).
+The milestones below describe proposed adoption checks for the HTML path.
+Complete one before widening its use. Preserve the earlier feature backlog.
+
+| Stage | Deliverable | Evidence required to move on |
+| --- | --- | --- |
+| 1 · Filtering | [Form prose](FORM-PROSE.md) and [passage diagnostics](PASSAGES.md), experimental in the local build | Recover visible article text in individual blocks, preserve every original field, exclude control and hidden decoys, and withhold truncated output. |
+| 2 · Context | [Context index](CONTEXT.md) for prose, heading paths, classified gaps, paragraph byte ranges, protected article text, isolated component runs and table IDs, local evaluation in progress | Resolve repeated names within the same article. Keep units and table headers local. Abstain on a missing or competing qualifier. |
+| 3 · Routing simulation | A consumer compares the proposed route with its current result on the same public snapshot | Report disagreements, false acceptance, fallback reasons and timeouts separately for each engine. No changes to the authoritative result. |
+| 4 · Hardware and rollout | Consumer benchmarks on deployment hardware followed by a reversible trial | Improve total cost per supported result including retries without losing evidence or increasing tail latency. Confirm fallback and rollback before traffic expansion. |
+
+Keep downstream evidence rules and service selection in consumers. A
+faster parser alone cannot establish a faster or safer collection path.
+
 ## After v1
 
 Each row is independently testable. Propose the input, expected JSON and
