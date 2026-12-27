@@ -228,3 +228,32 @@ page warnings and the original fallback decision. An empty array can mean
 there was no eligible omission. Never join runs across a gap, import a label
 from another outline or treat a recovered passage as approval to skip the
 original source.
+
+## Inspecting a held page
+
+Run `python3 -B tests/smoke/blood_parity.py UPSTREAM VIYOO` with an
+independent Blood binary to compare eight legacy commands on inline
+fixtures with and without scripts. These checks cover default extraction.
+The context projection always requires an explicit request.
+
+For manual inspection, [isolated_prose](../tools/prose_review.py) takes
+an existing context response. It yields indices into that one snapshot.
+No calls to the renderer or network are made by the helper.
+
+```python
+from prose_review import isolated_prose
+
+for i, j in isolated_prose(report):
+    block = report["context"][i]
+    span = report["sources"][j]
+    print(i, j, block["headings"], span["start_byte"], span["end_byte"])
+```
+
+Only hidden or filtered prose warnings qualify. The nearest article
+(or main when there is no article) must contain no recorded gaps.
+The block must match an uninterrupted clean source group by node endpoints,
+scope and UTF-8 contents. Duplicate block text, truncated projections
+and structural warnings disqualify a location. A hit is a place to look.
+A qualification outside that landmark may still apply. Check the quote
+and headings independently and retain the original fallback. Run
+`python3 -B tests/smoke/isolated.py VIYOO` to exercise these boundaries.
