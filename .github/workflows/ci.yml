@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ github.repository == 'context-dot-dev/blood-browser' && (github.event_name == 'push' || needs.jog-access.outputs.eligible == 'true') && 'jog-4vcpu' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Test release tooling
@@ -42,7 +42,7 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7

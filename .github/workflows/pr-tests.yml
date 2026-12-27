@@ -32,7 +32,7 @@ jobs:
     name: Build and integration tests
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -130,7 +130,7 @@ jobs:
           - kind: unit
             command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Provision compiler memory
