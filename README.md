@@ -38,6 +38,9 @@ location alone cannot tell you whether another section is complete.
 
 [V1 scope and tests](docs/EXTRACTION-ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
+**V2 in development:** [PDF contract and validation plan](docs/DOCUMENTS-V2.md)
+· [Milestone](https://github.com/rocktrees/viyoo/milestone/1)
+
 <details>
 <summary>Original Blood Browser project and upstream installation options</summary>
 
