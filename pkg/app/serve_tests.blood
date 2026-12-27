@@ -25,17 +25,22 @@ test "openapi is JSON and lists all page endpoints" {
     let v = std.json.decode_value_bytes(openapi(), 32)?
     let paths = v.get("paths")?
     let fields = v.get("components")?.get("schemas")?.get("Page")?.get("properties")?
-    for name in ["landscape","print_background","header_footer"] {
+    for name in ["landscape","print_background","header_footer","article_only","clean_document"] {
         assert fields.get(name)?.get("type")?.as_str() == .Some("boolean")
     }
-    let names = fields.get("outputs")?.get("items")?.get("enum")?
-    assert names.len() == 5
+    let outputs = fields.get("outputs")?
+    let names = outputs.get("items")?.get("enum")?
+    // Count available names separately from the limit on one request.
+    assert names.len() == 8
+    assert outputs.get("maxItems")?.as_u64() == .Some(5)
     let bundle = Job { what: .Render }
     for i in 0..names.len() {
         let name = names.at(i)?.as_str() ?? ""
         add_output(mut bundle, name)?
     }
-    assert bundle.outputs.contains(.Text) && bundle.outputs.contains(.Evaluate)
+    assert bundle.outputs.contains(.Screenshot) && bundle.outputs.contains(.Html)
+    assert bundle.outputs.contains(.Markdown) && bundle.outputs.contains(.Text) && bundle.outputs.contains(.Evaluate)
+    assert bundle.outputs.contains(.Tables) && bundle.outputs.contains(.Grids) && bundle.outputs.contains(.Omissions)
     assert fields.get("clock_ms")?.get("type")?.as_str() == .Some("number")
     assert fields.get("format")?.get("enum")?.encode().contains(r#""csv""#)
     for op in ["render","screenshot","markdown","html","text","links","metadata","tables","extract","evaluate","pdf"] {
