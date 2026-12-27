@@ -1,7 +1,7 @@
 name: Paired render Linux ARM64
 on:
   push:
-    branches: [build/linux-arm64-paired, experiment/section-records, experiment/semantic-grids, feat/omission-locations, release/extraction-v1]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    if: github.repository == 'rocktrees/blood-browser'
+    if: github.repository == 'rocktrees/viyoo'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:

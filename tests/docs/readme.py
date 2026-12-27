@@ -76,10 +76,17 @@ def ok(what): print('ok', what, flush=True)
 if os.environ['PART'] == 'build':
     run('sudo apt-get update')
     print(run(take('Build from source'), seconds=3600, answer='y\n').strip()[-300:])  # y: apt asks
-    assert '<title>Example Domain</title>' in run('blood-browser html example.com')
+    setup, render = take('Try Viyoo').split('out/bin/blood-browser render ', 1)
+    print(run(setup, seconds=3600).strip()[-300:])
+    checkout = home / 'viyoo'
+    result = json.loads(run('out/bin/blood-browser render ' + render, checkout))
+    cells = result['grids'][0]['cells']
+    assert not result['fallback'] and [c['value'] for c in cells] == ['Mon', 'Tue', '03', '03']
+    assert cells[2]['node'] != cells[3]['node'] and [c['column'] for c in cells[2:]] == [0, 1]
+    assert '<title>Example Domain</title>' in run('out/bin/blood-browser html example.com', checkout)
     ok('build from source')
     if os.environ.get('UNIT_TESTS'):
-        print(run('"$HOME/.blood/bin/blood" test', home / 'blood-browser', seconds=3600).strip()[-400:])
+        print(run('"$HOME/.blood/bin/blood" test', checkout, seconds=3600).strip()[-400:])
         ok('the unit tests, with the fonts the README names')
     raise SystemExit
 
@@ -211,6 +218,9 @@ assert SAYS in json.loads(run(opener))['about']
 ok('agent')
 
 take('Build from source')  # the other container
+take('Try Viyoo')
+# This container runs Linux. Check the Windows command against the documented installer.
+assert take('Quickstart', 'powershell').splitlines() == [r'.\install.ps1 -AddToPath', 'blood-browser html example.com']
 left = [b for b in blocks if not b['used']] + [c for c, used in inline.items() if not used]
 assert not left, left
 print(f'{len(blocks)} blocks and {len(inline)} commands in the text, all accounted for')

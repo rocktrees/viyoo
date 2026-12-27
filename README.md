@@ -1,10 +1,51 @@
-# [![Blood Browser by Context.dev](docs/assets/banner.png)](https://link.context.dev/blood)
+# Viyoo
 
-> **Fork: structured extraction v1 candidate.** This repository tracks experiments on top
-> of [Context.dev's Blood Browser](https://github.com/context-dot-dev/blood-browser).
-> See the [v1 scope and extraction roadmap](docs/EXTRACTION-ROADMAP.md) for review branches,
-> an offline example and contribution guidelines. Upstream downloads below
-> do not include the fork's experimental formats.
+**Viyoo** (view + yoo) extracts text, Markdown and structured tables from HTML.
+It keeps the connection between a value and its source cell, and reports
+where hidden or filtered content may have left out context.
+
+Viyoo is an independently maintained fork of [Blood Browser](https://github.com/context-dot-dev/blood-browser)
+by Context.dev and its contributors. The executable is still named `blood-browser`
+so existing scripts can use it.
+
+## Try Viyoo
+
+Build from source on Linux or macOS. Run `doctor` first to check dependencies.
+Allow about 20 GB of combined RAM and swap for compilation.
+
+```sh
+git clone https://github.com/rocktrees/viyoo.git
+cd viyoo
+./install.sh doctor
+./install.sh build --prefix "$PWD/out"
+out/bin/blood-browser render --no-js --clean-document --outputs markdown,text,grids \
+  --html '<h2>Schedule</h2><table><tr><th>Mon<th>Tue<tr><td>03<td>03</table>'
+```
+
+Both `03` values keep their leading zero. In the JSON response, look at
+`grids[0].cells`: each value has its own node and column. The column headers
+tell you which one belongs to Monday.
+
+| Task | Guide |
+| --- | --- |
+| Select one article or keep a whole page | [Article selection](docs/ARTICLE-ONLY.md) · [Clean documents](docs/CLEAN-DOCUMENT.md) |
+| Get two views of the same snapshot | [Paired text and Markdown](docs/PAIRED-RENDER.md) |
+| Inspect cells, row spans and headers | [Grids](docs/GRIDS.md) · [Section records](docs/SECTION-RECORDS.md) |
+| Find skipped content without revealing its text | [Omission locations](docs/OMISSIONS.md) |
+
+When `fallback` is true, keep using your existing extractor. A warning's
+location alone cannot tell you whether another section is complete.
+
+[V1 scope and tests](docs/EXTRACTION-ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+<details>
+<summary>Original Blood Browser project and upstream installation options</summary>
+
+The downloads, npm package and container images maintained by Context.dev
+provide upstream Blood Browser. Use the source build above for Viyoo's
+extraction options.
+
+[![Blood Browser by Context.dev](docs/assets/banner.png)](https://link.context.dev/blood)
 
 <p align="center">
   <b>A whole browser in one 26 MB file.</b><br>
@@ -69,6 +110,8 @@ With Node, there's nothing to install at all:
 npx -y @context-dot-dev/blood-browser html example.com
 ```
 
+</details>
+
 ## What it's for
 
 - **Scraping.** Runs the page's JavaScript and hands you the finished HTML, text, links or JSON.
@@ -78,6 +121,9 @@ npx -y @context-dot-dev/blood-browser html example.com
 - **AI agents.** An MCP server is built in, so Claude Code, Codex and Cursor can browse with it.
 
 ## Benchmarks
+
+These are upstream Blood Browser benchmarks. For Viyoo's extraction checks,
+see the [v1 validation report](https://github.com/rocktrees/blood-browser/pull/10#issuecomment-8111887925).
 
 | | Blood Browser | Headless Chromium | |
 | --- | ---: | ---: | --- |
@@ -109,8 +155,8 @@ npx -y @context-dot-dev/blood-browser html example.com
 
 ### Choosing an extraction mode in this fork
 
-Build this branch with `./install.sh build --prefix "$PWD/out"` and run
-`out/bin/blood-browser` with one of the commands below. The upstream
+Follow [Try Viyoo](#try-viyoo) and run `out/bin/blood-browser` with
+one of the commands below. The upstream
 release installer does not include these experimental options.
 
 | When to use it | Command | What to check |
@@ -225,6 +271,9 @@ browser.quit()
 
 ## Docker
 
+These commands run the upstream image. [Build Viyoo from source](#try-viyoo)
+for the additional outputs.
+
 ```sh
 docker run --rm ghcr.io/context-dot-dev/blood-browser html example.com
 docker run --rm -p 127.0.0.1:9222:9222 -e BLOOD_BROWSER_TOKEN=secret ghcr.io/context-dot-dev/blood-browser
@@ -250,6 +299,16 @@ It's early, and it's moving fast. Not there yet:
 
 ## Build from source
 
+For Linux and macOS, follow [Try Viyoo](#try-viyoo). On Ubuntu 24.04,
+install these prerequisites first:
+
+```sh
+sudo apt-get install clang-18 lld-18 curl git ca-certificates fonts-liberation
+```
+
+On other systems `doctor` lists the packages it needs. See the
+[architecture guide](docs/ARCHITECTURE.md) for how the code is laid out.
+
 ### Windows x64
 
 The release workflow cross-compiles the Windows executable on Linux with the pinned
@@ -259,26 +318,9 @@ See [build and test instructions](docs/WINDOWS.md#build-and-test).
 The [Windows release](docs/WINDOWS.md) processes multiple URLs sequentially. The worker
 pool, servers, MCP, agent and saved scripts still need Unix process support.
 
-### Linux and macOS
-
-<details>
-<summary>Four lines and a coffee.</summary>
-
-On Ubuntu 24.04, with 20 GB of memory and swap together:
-
-```sh
-sudo apt-get install clang-18 lld-18 curl git ca-certificates fonts-liberation
-gh repo clone context-dot-dev/blood-browser && cd blood-browser
-./install.sh doctor
-./install.sh build
-```
-
-On another system, `doctor` names the packages it needs. [How the code is laid out](docs/ARCHITECTURE.md)
-
-</details>
-
 ## License
 
 [MIT](LICENSE). Fork it, change it, make it better. Fonts and other third-party files keep [their own terms](THIRD-PARTY.md).
 
-**Why it exists:** we're [Context.dev](https://link.context.dev/blood), and we wanted to see if our web crawler could run faster on far fewer resources. So we built it a browser.
+Viyoo builds on the work of [Context.dev](https://github.com/context-dot-dev/blood-browser)
+and the Blood Browser contributors. The original copyright and license are preserved.

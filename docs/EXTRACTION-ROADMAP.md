@@ -21,20 +21,20 @@ guide](../README.md#choosing-an-extraction-mode-in-this-fork) lists the
 commands. Default extraction and the existing CSV format stay available.
 
 Use these outputs for comparison or as inputs to a separate validator.
-The [previous worker comparison](https://github.com/rocktrees/picluster/pull/72)
+The [previous worker comparison](https://github.com/rocktrees/blood-browser/pull/9)
 found that none of six short pages cleared the replacement checks. In
 particular, an unconditional text substitution lost one exact identifier.
 The last v1 change narrows the location of a warning when only a generic
 container is available. It does not make a previously rejected page safe.
 
-## Try the review build
+## Reproduce the v1 checks
 
-Start in a fresh clone of `rocktrees/blood-browser`. The integration PR
-records the tested revision and verification results. Use that commit
-instead of the branch name when reproducing a measurement.
+Start in a fresh clone of `rocktrees/viyoo`. The [integration review](https://github.com/rocktrees/blood-browser/pull/10)
+records the tested revision and [verification results](https://github.com/rocktrees/blood-browser/pull/10#issuecomment-8111887925).
+The commit below is part of Viyoo's history. For the latest version, stay on `main`.
 
 ```sh
-git switch --detach origin/release/extraction-v1
+git switch --detach 986540133b72634d551eb30494e26080a84e3b74
 ./install.sh build --prefix "$PWD/out"
 out/bin/blood-browser render --no-js --clean-document --outputs grids \
   --html '<h2>Schedule</h2><table><tr><th>Mon<th>Tue<tr><td>03<td>03</table>'
