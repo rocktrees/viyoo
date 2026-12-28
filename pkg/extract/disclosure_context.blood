@@ -1,0 +1,90 @@
+namespace extract
+
+/// Keep the original question with its one answer. Neither is a page heading.
+@derive(std.Json)
+pub struct Disclosure {
+    pub node: u32
+    pub scope: ContextScope
+    pub summary_node: u32
+    pub answer_node: u32
+    pub summary: str
+    pub answer: str
+}
+
+priv struct DisclosureBudget {
+    visits: u64 = 32768
+    bytes: u64 = 131072
+}
+
+/// The paired reader already opened disclosures in a private styled snapshot.
+/// Accept only a summary and one passive paragraph, in that order.
+priv fn disclosure_at(mut budget: DisclosureBudget, d: dom.Document, st: Option<view css.Styles>,
+    top: base.NodeId, scope: ContextScope, tags: [Tag], known: [ClassFlag]) -> Option<Disclosure> {
+    let n = top
+    let title = base.NO_NODE
+    let body = base.NO_NODE
+    let question = Plain { bytes:std.bytes.Bytes.new() }
+    let answer = Plain { bytes:std.bytes.Bytes.new() }
+    while n.is_some() {
+        if budget.visits == 0 { return .None }
+        budget.visits -= 1
+        let x: view dom.Node = d.nodes[n.ix]
+        if x.kind is .Element {
+            let tag = tag_of(tags,x)
+            if source_restricted(d,n) { return .None }
+            if n == top || (x.parent == top && title.is_none()) {
+                if n != top {
+                    if x.name != base.atom.SUMMARY { return .None }
+                    title = n
+                }
+                if !(x.ns is .Html) || x.shadow.is_some() || d.has_attr(n,base.atom.ROLE) ||
+                    d.has_attr(n,base.atom.ONCLICK) || d.has_attr(n,base.atom.CONTENTEDITABLE) ||
+                    document_noise(d,n,tag,true) || !prose_visible(d,st,n,tag,known) { return .None }
+                if d.atoms.find("inert") is .Some(key) && d.has_attr(n,key) { return .None }
+            } else {
+                if !prose_element(d,st,n,tag,known,false) { return .None }
+                if x.parent == top {
+                    if body.is_some() || (x.name != base.atom.P && x.name != base.atom.DIV) { return .None }
+                    body = n
+                } else if !(tag is .A | .Em | .Strong | .Abbr | .Code | .Sub | .Sup | .Q) &&
+                    x.name != base.atom.SPAN && x.name != base.atom.MARK && x.name != base.atom.TIME { return .None }
+            }
+        } else if x.kind is .Text | .CData {
+            if x.text.len() >= budget.bytes { budget.bytes = 0; return .None }
+            budget.bytes -= x.text.len()
+            if x.parent == top {
+                if !x.text.trim_view().is_empty() { return .None }
+            } else if body.is_none() { plain_run(mut question,x.text,.Normal) }
+            else { plain_run(mut answer,x.text,.Normal) }
+        }
+        n = d.next_in(n,top)
+    }
+    if body.is_none() || question.bytes.len() == 0 || answer.bytes.len() == 0 { return .None }
+    .Some(Disclosure { node:top.ix, scope, summary_node:title.ix, answer_node:body.ix,
+        summary:question.bytes.into_str_lossy(), answer:answer.bytes.into_str_lossy() })
+}
+
+priv fn review_disclosures(mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>, tags: [Tag], known: [ClassFlag]) {
+    let budget = DisclosureBudget {}
+    for gap in out.context {
+        if gap.gap_kind != "disclosure" || gap.scope.form != 0 { continue }
+        let top = base.NodeId { ix:gap.node }
+        if !d.is_element(top,base.atom.DETAILS) { continue }
+        let p = d.nodes[top.ix].parent
+        while p.is_some() && p != d.root && budget.visits > 0 {
+            budget.visits -= 1
+            if source_restricted(d,p) { break }
+            p = d.nodes[p.ix].parent
+        }
+        if p == d.root {
+            if disclosure_at(mut budget,d,st,top,gap.scope,tags,known) is .Some(item) {
+                out.disclosures.push(move item)
+            }
+        }
+        if budget.bytes == 0 || budget.visits == 0 || out.disclosures.len() > 128 {
+            out.disclosures = []
+            out.disclosures_truncated = true
+            return
+        }
+    }
+}

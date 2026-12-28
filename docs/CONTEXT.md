@@ -277,3 +277,27 @@ break runs. Up to 256 runs share a 128 KiB input text budget and
 empty and `landmarks_truncated` is true. Check `context_truncated` too.
 Ordinary Blood output, both clean views, warnings, gaps and the
 existing protected form and layout views retain their contracts.
+
+### Static questions and answers
+
+For a request to extract literal HTML disclosures, use the static
+context output. Each entry in `disclosures` preserves the complete
+`summary` and `answer`, their node IDs, the enclosing details node and
+its scope. Keep them together. The question can specify a date or
+exception that changes the meaning of the answer.
+
+```sh
+blood-browser render --no-js --clean-document --outputs markdown,text,context \
+  --html '<main><details><summary>When?</summary><p>After 2022 only.</p></details></main>'
+```
+
+The reader accepts a summary followed by a single passive paragraph
+or div with simple inline text. Forms, controls, hidden text, nested
+disclosures and unsupported layouts can leave gaps. The original
+context gap stays in place. No headings or neighboring text are
+attached. The scan stops at 128 pairs, 128 KiB of input text or
+32,768 traversal steps. On overflow it clears the list and sets
+`disclosures_truncated`. Check `context_truncated`, warnings and
+completeness against the input before using the list. An empty list
+does not prove there are no questions. For dynamic or ambiguous
+pages, use your usual fallback. Ordinary extraction is unchanged.

@@ -22,6 +22,7 @@ def run(binary, baseline):
                 r["components"],
                 r["protected_runs"],
                 r["landmark_runs"],
+                r["disclosures"],
             ]
         )
         assert not r["context_truncated"] or not (r["context"] or r["grids"])
@@ -44,6 +45,33 @@ def run(binary, baseline):
                 assert not raw[end:a].strip()
             end, group = b, span["group"]
         return r
+
+    def disclosure(body, question="Which <strong>edition</strong>?"):
+        return f"<details><summary>{question}</summary>{body}</details>"
+
+    first = disclosure("<p>Only <em>after</em> 2022.</p>")
+    second = disclosure("<div>Except <a href='/a'>edition 3</a>.</div>", "When?")
+    together = "<main>" + first + second + "</main>"
+    one, two = check(together)["disclosures"]
+    assert (one["summary"], one["answer"]) == ("Which edition?", "Only after 2022.")
+    assert (two["summary"], two["answer"]) == ("When?", "Except edition 3.")
+    assert one["node"] != two["node"] and one["scope"] == two["scope"]
+    assert one["node"] < one["summary_node"] < one["answer_node"]
+    for body in (
+        "<p>PRIVATE</p><p>more</p>",
+        "<p hidden>PRIVATE</p>",
+        "<div><button>PRIVATE</button></div>",
+        "<p>PRIVATE<span style='display:none'>x</span></p>",
+        "PRIVATE<p>answer</p>",
+        "<div>PRIVATE" + first + "</div>",
+        "<p inert>PRIVATE</p>",
+        "<p>PRIVATE</p><summary>other</summary>",
+        "<p onclick='f()'>PRIVATE</p>",
+    ):
+        assert not check("<main>" + disclosure(body) + "</main>")["disclosures"]
+    assert not check("<form>" + together + "</form>")["disclosures"]
+    limited = check("<main>" + first * 129 + "</main>")
+    assert limited["disclosures_truncated"] and not limited["disclosures"]
 
     # Review only. A role cannot attach neighboring headings or enter the pair.
     fragment = '<div role="contentinfo"><p>North <b>03</b></p><p>East</p></div>'

@@ -45,6 +45,8 @@ pub struct ContextReport {
     pub context: Vec<ContextBlock> = []
     pub form_context: Vec<ContextBlock> = []
     pub form_context_truncated: bool = false
+    pub disclosures: Vec<Disclosure> = []
+    pub disclosures_truncated: bool = false
     pub landmark_runs: Vec<ProtectedRun> = []
     pub landmarks_truncated: bool = false
     pub protected_runs: Vec<ProtectedRun> = []
@@ -326,7 +328,10 @@ pub fn document_context(d: dom.Document, st: Option<view css.Styles>, o: Options
         }
         recover_form_context(mut out,d,st,r.locations,tags,known)
     }
-    if s.valid_root && !s.restricted_root { review_landmarks(mut out,d,st,tags,known) }
+    if s.valid_root && !s.restricted_root {
+        review_landmarks(mut out,d,st,tags,known)
+        review_disclosures(mut out,d,st,tags,known)
+    }
     if !s.tables.is_empty() {
         let report = document_grids(d,st,root)
         out.grid_warnings = move report.grid_warnings
