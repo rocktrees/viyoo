@@ -32,6 +32,9 @@ tell you which one belongs to Monday.
 | Get two views of the same snapshot | [Paired text and Markdown](docs/PAIRED-RENDER.md) |
 | Inspect cells, row spans and headers | [Grids](docs/GRIDS.md) · [Section records](docs/SECTION-RECORDS.md) |
 | Find skipped content without revealing its text | [Omission locations](docs/OMISSIONS.md) |
+| Trace headings, scopes, gaps and table references | [Context index](docs/CONTEXT.md) |
+| Inspect static article text inside a form | [Form prose](docs/FORM-PROSE.md) |
+| Keep visible passages separate across gaps and articles | [Passage offsets and filter causes](docs/PASSAGES.md) |
 
 When `fallback` is true, keep using your existing extractor. A warning's
 location alone cannot tell you whether another section is complete.
@@ -167,6 +170,7 @@ release installer does not include these experimental options.
 | You need [one article](docs/ARTICLE-ONLY.md) and its adjacent tables. | `markdown --article-only example.com` | Empty output means the page may lack a unique article. Try a narrower `--selector` or another extractor. |
 | The page has [multiple sections](docs/CLEAN-DOCUMENT.md) or no article landmark. | `markdown --clean-document example.com` | Verify which section each table belongs to. This mode returns Markdown alone. |
 | You need [quotations and table relationships](docs/PAIRED-RENDER.md). | `render --outputs markdown,text --clean-document example.com` | If `fallback` is true, use your existing extractor. Otherwise verify the quotation and its context together in one view. |
+| You need to [trace visible passages](docs/PASSAGES.md). | `render --outputs markdown,text,passages --clean-document example.com` | Inspect byte ranges and filter causes while preserving fallback. |
 | You need to [locate omitted content](docs/OMISSIONS.md). | `render --outputs markdown,text,omissions --clean-document example.com` | A container locates a warning. Keep honoring the page's fallback decision. |
 | You need [ordered rows from independent sections](docs/SECTION-RECORDS.md). | `render --outputs markdown,text,tables --clean-document example.com` | Inspect each table's warnings. A complete sibling can still have rows when the document requires fallback. |
 | You need [physical cells, spans and header paths](docs/GRIDS.md). | `render --outputs grids --clean-document example.com` | Apply your own schema outside the browser. Add `markdown,text` to read the surrounding context in the same snapshot. |

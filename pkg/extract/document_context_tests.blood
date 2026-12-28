@@ -1,0 +1,136 @@
+namespace extract
+
+test "context index respects scope and heading levels without changing the pair" {
+    let d = page("<article><section><h1>Red</h1><h2>2022</h2><p>03 <b>mm</b></p><h2>2024</h2>05 cm</section><section>02</section></article>")
+    let r = document_context(d,.None,Options {},d.root)
+    let base_pair = document_pair(d,.None,Options {},d.root)
+    assert r.text == base_pair.text && r.markdown == base_pair.markdown
+    assert r.fallback == base_pair.fallback && r.warnings == base_pair.warnings
+    assert !r.context_truncated && r.context.len() == 6
+    assert r.context[2].text == "03 mm" && r.context[2].headings.len() == 2
+    assert r.context[2].headings[0] == r.context[0].node && r.context[2].headings[1] == r.context[1].node
+    assert r.context[4].headings[1] == r.context[3].node
+    assert r.context[5].headings.is_empty() && r.context[5].scope.section != r.context[2].scope.section
+}
+
+test "context index drops damaged labels and never recovers a partial table" {
+    let d = page("<h2>Before<span hidden>private</span>after</h2><p>value</p>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.context[0].kind == "gap" && r.context[1].headings.is_empty()
+    let b = page("<h1>Title</h1><table><tr><td>03<td hidden>04</table>")
+    let h = document_context(b,.None,Options {},b.root)
+    assert h.context.is_empty() && h.grids.is_empty() && h.fallback
+}
+
+test "context index exposes table identity and fails closed at the block limit" {
+    let d = page("<table><caption>Rates</caption><tr><th>Type<th>USD<tr><th scope=row>Bus<td>03</table>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.grids.len() == 1 && r.grids[0].table_node == r.context[0].node
+    assert r.grids[0].rows[1].row_headers.len() == 1 && r.grids[0].columns[1].column_headers.len() == 1
+    let html = ""
+    for _ in 0..1025 { html.push("<article>03</article>") }
+    let b = page(html)
+    let h = document_context(b,.None,Options {},b.root)
+    assert h.context.is_empty() && h.context_truncated
+}
+
+test "gap recovery keeps slide runs isolated and cuts at interactive notes" {
+    let d = page("<article><h1>North</h1>before<x-strip slide-count=2><div><x-row inline><x-cell span=6><x-copy as=p>03 <b>mm</b><sup tabindex=0>hidden</sup>only</x-copy><x-copy as=h2>South</x-copy></x-cell></x-row></div></x-strip>after</article>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.context.len() == 4 && r.context[2].gap_kind == "component_layout"
+    assert r.context[3].headings.is_empty() && r.context[3].text == "after"
+    assert r.components.len() == 3 && r.components[0].text == "03 mm"
+    assert r.components[0].interrupted && r.components[1].interrupted && r.components[1].text == "only"
+    assert r.components[0].node == r.components[1].node && r.components[0].gap_node == r.context[2].node
+    assert r.components[2].hint == "h2" && !r.components[2].interrupted
+}
+
+test "gap recovery refuses mixed controls and rolls back interrupted prefixes" {
+    let d = page("<x-a as=p>03<sup tabindex=0>note</sup><input>bad</x-a><x-b as=p hidden>bad</x-b><x-c as=p><p>A</p><p>B</p></x-c><x-widget><x-copy as=p>bad</x-copy></x-widget>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.context.len() == 4 && r.components.is_empty()
+    assert r.context[0].gap_kind == "component_structure" && r.context[1].gap_kind == "component_attribute"
+}
+
+test "gap recovery discards only the sidecar on component exhaustion" {
+    let html = "<x-strip slide-count=5>"
+    for _ in 0..1025 { html.push("<x-line as=p>03</x-line>") }
+    html.push("</x-strip>")
+    let d = page(html)
+    let r = document_context(d,.None,Options {},d.root)
+    assert !r.context_truncated && r.context.len() == 1 && r.components_truncated && r.components.is_empty()
+}
+
+test "source containment records exact text in the same parent with cuts at cards and headings" {
+    let d = page("<article><h2>Å</h2><p>03 <b>mm</b></p><p>Cold</p><div>05</div><h3>Next</h3>04</article>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.sources.len() == 6 && !r.sources_truncated
+    assert r.sources[0].heading == r.context[0].node && r.sources[0].scope == r.context[0].scope.article
+    assert r.sources[0].group == r.sources[2].group && r.sources[1].first_node != r.sources[1].last_node
+    assert r.sources[0].end_byte == 2 && r.sources[1].start_byte == 2
+    assert r.sources[2].owner != r.sources[3].owner && r.sources[3].group != r.sources[4].group
+    assert r.sources[4].group == r.sources[5].group && r.sources[5].group != r.sources[0].group
+}
+
+test "source containment rejects slots and separates a hidden qualifier" {
+    let d = page("<article>03<i hidden>except</i>mm<div slot=a>this</div><x-row>that</x-row></article>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.sources.len() == 2 && r.sources[0].group != r.sources[1].group
+    assert r.sources[0].interrupted && r.sources[1].interrupted
+}
+
+test "source containment preserves fallback and limits layout recovery to passive landmarks" {
+    let html = "<div class=sidebar><article><p>"
+    for _ in 0..48 { html.push("public ") }
+    html.push("</p><button>private</button></article></div>outside")
+    let d = page(html)
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.fallback && r.protected_runs.len() == 1 && !r.protected_truncated
+    assert !r.text.contains("public") && !r.protected_runs[0].text.contains("private")
+}
+
+test "source containment separates article paragraphs from a mixed form table" {
+    let d = page("<form><article><p>North</p><table><tr><td>secret</table><p>South</p><input value=secret></article></form>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.fallback && r.warnings.contains("filtered_structure")
+    assert r.protected_runs.len() == 2 && r.protected_runs[0].text == "North" && r.protected_runs[1].text == "South"
+    assert r.sources.is_empty() && r.text.is_empty() && r.grids.is_empty()
+}
+
+test "form context retains item identity and local headings across mixed form wrappers" {
+    let d = page("<form><main><article><h2>North</h2><p>05 <b>mm</b></p><p>Next</p><table><tr><td>secret</table><p>After</p></article><article><p>Other</p></article></main></form>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.fallback && r.text.is_empty() && !r.form_context_truncated
+    let b = r.form_context
+    assert b.len() == 6 && b[0].kind == "heading" && b[1].text == "05 mm"
+    assert b[1].node != b[2].node && b[1].node != 0 && b[1].scope.form != 0
+    assert b[1].headings[0] == b[0].node && b[2].headings[0] == b[0].node
+    assert b[3].kind == "gap" && b[4].headings.is_empty()
+    assert b[5].scope.article != b[4].scope.article && b[5].headings.is_empty()
+}
+
+test "form context cannot borrow labels or expose controls across cards" {
+    let d = page("<form><article><div><h2>East</h2><p>08 sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample sample </p></div><div><p>04</p></div><h2>Loss<input value=secret></h2><p>10</p><span tabindex=0>secret</span><label>secret</label><button>secret</button><ul><li>One<li>Two</ul></article></form>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.form_context[1].headings.len() == 1
+    assert r.form_context[2].headings.is_empty() && r.form_context[2].text == "04"
+    assert r.form_context[3].gap_kind == "heading" && r.form_context[4].headings.is_empty()
+    let n = r.form_context.len()
+    assert r.form_context[n-1].scope.item != r.form_context[n-2].scope.item
+    for b in r.form_context { assert !b.text.contains("secret") }
+}
+
+test "form context is bounded and rolls back all earlier forms on overflow" {
+    let html = "<form><main><p>before</p></main></form><form><article><p>"
+    for _ in 0..14000 { html.push("1234567890") }
+    html.push("</p></article></form>")
+    let d = page(html)
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.form_context_truncated && r.form_context.is_empty()
+}
+
+test "form context ignores short controls without a recorded omission" {
+    let d = page("<form><article><p>Short</p><button>Do not include</button></article></form>")
+    let r = document_context(d,.None,Options {},d.root)
+    assert r.form_context.is_empty() && !r.form_context_truncated
+}

@@ -28,6 +28,13 @@ jobs:
           program="$RUNNER_TEMP/stage/bin/blood-browser"
           "$program" version
           python3 -B tests/smoke/omissions.py "$program"
+          python3 -B tests/smoke/passages.py "$program"
+          python3 -B tests/smoke/form_prose.py "$program"
+          python3 -B tests/smoke/context.py "$program"
+          python3 -B tests/smoke/isolated.py "$program"
+          python3 -B tests/smoke/blood_parity.py "$program"
+          python3 -B tests/smoke/companion.py "$program"
+          python3 -B tests/smoke/form_context.py "$program"
           python3 -B tests/smoke/grids.py "$program"
           python3 -B tests/smoke/records.py "$program"
           python3 -B tests/smoke/paired.py "$program"

@@ -39,6 +39,8 @@ priv struct Reader {
     strict_classes: bool = false
     omissions: Omissions = Omissions {}
     locations: OmissionLog = OmissionLog {}
+    passages: PassageLog = PassageLog {}
+    sources: SourceLog = SourceLog {}
     /// A sign was left out here.
     mark: bool = false
 }
@@ -67,6 +69,7 @@ priv fn read_event(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
         if x.kind is .Element {
             e.tag = tag_of(tags, x)
             if e.tag is .Skip | .Script | .Rp && x.name != base.atom.AREA {
+                if r.sources.enabled && x.name != base.atom.HEAD { source_boundary(mut r.sources,true) }
                 if r.audit_fields && (r.field_open || (!(e.tag is .Script) && x.name != base.atom.HEAD && x.name != base.atom.STYLE)) {
                     r.mark = true
                 }
@@ -159,14 +162,28 @@ priv fn read_plain(mut r: Reader, d: dom.Document, st: Option<view css.Styles>, 
     while read_event(mut r, d, st, tags, known) is .Some(e) {
         let n = e.n
         let x: view dom.Node = d.nodes[n.ix]
+        if r.sources.enabled { source_event(mut r.sources,d,st,e,known,r.mark) }
+        if r.passages.enabled {
+            // CSS visibility can suppress a qualifier without setting mark.
+            // Cut on entry and exit even when descendants restore visibility.
+            if r.mark || e.mute { r.passages.cut = true }
+            if x.kind is .Element && (x.name == base.atom.ARTICLE || attr_or(d, n, base.atom.ROLE) == "article") {
+                r.passages.cut = true
+                if e.leave { r.passages.articles.truncate(r.passages.articles.len()-1) }
+                else { r.passages.articles.push(n.ix) }
+            }
+        }
         if r.mark { r.mark = false; p.gap = true }
         if x.kind is .Text | .CData {
+            let start = p.bytes.len()
             let mode = modes[modes.len()-1]
             match mode.1 {
                 .Uppercase => plain_run(mut p, std.text.upper(x.text), mode.0)
                 .Lowercase => plain_run(mut p, std.text.lower(x.text), mode.0)
                 _ => plain_run(mut p, x.text, mode.0)
             }
+            if r.sources.enabled { source_token(mut r.sources,n,start,p.bytes.len()) }
+            if r.passages.enabled { record_span(mut r.passages, n, start, p.bytes.len()) }
             continue
         }
         if e.leave {

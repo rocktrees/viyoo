@@ -156,3 +156,50 @@ test "the reader projection cannot affect JS style queries or a later evaluation
         assert bundle.ok() && std.bytes.to_str(bundle.body)?.contains("39px")
     }
 }
+
+test "passages validate HTTP and CLI and reject ambiguous roots" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let cli = parse_batch(.Render, ["render","--clean-document","--outputs","passages,markdown,text","example.test"])?
+        assert Job.decode(cli.job.encode())?.outputs.contains(.Passages)
+        let req = read_request(.Render, r#"{"html":"<main><article>α<span hidden>omit</span>β</article></main>","selector":"main","javascript":false,"clean_document":true,"outputs":["text","passages","markdown"]}"#, "")?
+        let res = render(req.job)
+        assert res.ok()
+        let report = std.json.decode<extract.PassageReport>(std.bytes.to_str(res.body)?)?
+        assert report.passages.len() == 2 && !report.text.contains("omit")
+        let ambiguous = read_request(.Render, r#"{"html":"<p>A</p><p>B</p>","outputs":["markdown","text","passages"],"selector":"p","clean_document":true,"javascript":false}"#, "")?
+        assert !render(ambiguous.job).ok()
+        for opts in [r#"["passages"]"#,r#"["text","passages"]"#,r#"["markdown","text","passages","grids"]"#,
+                     r#"["markdown","text","omissions","passages"]"#,r#"["passages","text","passages","markdown"]"#] {
+            assert (try read_request(.Render, "{\"html\":\"x\",\"outputs\":$opts,\"clean_document\":true}", "")).is_err()
+        }
+        assert (try read_request(.Render, r#"{"html":"x","outputs":["markdown","text","passages"]}"#, "")).is_err()
+    }
+}
+
+test "form prose requires a static input and clean pair" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let req = read_request(.Render, r#"{"html":"<form><main>x</main></form>","javascript":false,"clean_document":true,"outputs":["form_prose","text","markdown"]}"#, "")?
+        assert Job.decode(req.job.encode())?.outputs.contains(.FormProse)
+        assert render(req.job).ok()
+        for input in [r#"{"html":"x","clean_document":true,"outputs":["text","markdown","form_prose"]}"#,
+            r#"{"url":"https://example.test","javascript":false,"clean_document":true,"outputs":["form_prose","markdown","text"]}"#,
+            r#"{"html":"x","javascript":false,"clean_document":true,"outputs":["form_prose"]}"#] {
+            assert (try read_request(.Render,input,"")).is_err()
+        }
+    }
+}
+
+test "context index requires a static clean pair" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let req = read_request(.Render, r#"{"html":"<article>03</article>","javascript":false,"clean_document":true,"outputs":["context","markdown","text"]}"#, "")?
+        assert Job.decode(req.job.encode())?.outputs.contains(.Context)
+        let resp = render(req.job)
+        assert resp.ok()
+        let result = std.json.decode<extract.ContextReport>(std.bytes.to_str(resp.body)?)?
+        assert result.context[0].text == "03"
+        for bad in [r#"{"html":"x","clean_document":true,"outputs":["context","markdown","text"]}"#,
+            r#"{"html":"x","javascript":false,"clean_document":true,"outputs":["context","text"]}"#] {
+            assert (try read_request(.Render,bad,"")).is_err()
+        }
+    }
+}

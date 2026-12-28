@@ -149,7 +149,7 @@ priv fn page_options(job: Job) -> web.PageOptions {
     if job.what is .Pdf && print.paper(job.paper,job.margin,job.landscape,job.scale.to_f32(),[]) is .Some(paper) {
         size = paper.viewport()
     }
-    let reads = job.what is .Markdown | .Text | .Links | .Extract | .Tables || (job.what is .Render && job.clean_document)
+    let reads = job.what is .Markdown | .Text | .Links | .Extract | .Tables || (job.what is .Render && (job.clean_document || job.outputs.contains(.Clean)))
     let watched = !job.actions.is_empty() || !job.wait_function.is_empty() || !job.wait_selector.is_empty()
     web.PageOptions {
         native_depth: job.native_depth
@@ -241,15 +241,29 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
             text_output("application/json", extract.metadata_at(page.host.doc, root))
         }
         .Grids => fail web.LoadError { kind: .BadSelector, message: "grids is a render output" }
+        .Context => fail web.LoadError { kind: .BadSelector, message: "context is a render output" }
+        .FormProse => fail web.LoadError { kind: .BadSelector, message: "form_prose is a render output" }
+        .Passages => fail web.LoadError { kind: .BadSelector, message: "passages is a render output" }
         .Omissions => fail web.LoadError { kind: .BadSelector, message: "omissions is a render output" }
+        // The bundle already emitted ordinary Text. Only the companion uses
+        // the clean reader and its private snapshot for closed details.
+        .Clean => {
+            page.host.ensure_style()
+            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, true)? }
+            let o = extract.Options { base_url: base_of(page), clean_document: true, links: job.links, images: job.images }
+            text_output("application/json", page_markdown(page.host, o, root, .Pair))
+        }
         .Render if job.clean_document => {
             page.host.ensure_style()
             let records = job.outputs.contains(.Tables)
             let grids = job.outputs.contains(.Grids)
-            let omissions = job.outputs.contains(.Omissions)
-            let projection: Projection = if omissions { .Omissions } else if records { .Records } else if !grids { .Pair }
+            let context = job.outputs.contains(.Context)
+            let forms = job.outputs.contains(.FormProse)
+            let passages = job.outputs.contains(.Passages)
+            let omissions = job.outputs.contains(.Omissions) || passages
+            let projection: Projection = if context { .Context } else if forms { .FormProse } else if passages { .Passages } else if omissions { .Omissions } else if records { .Records } else if !grids { .Pair }
                 else if job.outputs.len() == 1 { .Grids } else { .GridBundle }
-            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, records || grids || omissions)? }
+            let root = if job.selector.is_empty() { page.host.doc.root } else { page.find(job.selector, records || grids || omissions || forms || context)? }
             let o = extract.Options { base_url: base_of(page), clean_document: true, links: job.links, images: job.images }
             text_output("application/json", page_markdown(page.host, o, root, projection))
         }
@@ -295,12 +309,15 @@ priv fn one_output(mut page: web.Page, job: Job, what: What, until: u64) -> Outp
 }
 
 @derive(Copy)
-priv enum Projection { Markdown, Pair, Records, Grids, GridBundle, Omissions }
+priv enum Projection { Markdown, Pair, Records, Grids, GridBundle, Omissions, Passages, FormProse, Context }
 
 priv fn project_document(d: dom.Document, styles: css.Styles, o: extract.Options, root: base.NodeId, mode: Projection) -> str {
     match mode {
         .Markdown => extract.markdown_at(d, .Some(styles), o, root)
         .Pair => std.json.encode<extract.DocumentPair>(extract.document_pair(d, .Some(styles), o, root))
+        .Context => std.json.encode<extract.ContextReport>(extract.document_context(d, .Some(styles), o, root))
+        .FormProse => std.json.encode<extract.FormProse>(extract.document_form_prose(d, .Some(styles), o, root))
+        .Passages => std.json.encode<extract.PassageReport>(extract.document_passages(d, .Some(styles), o, root))
         .Omissions => std.json.encode<extract.OmissionReport>(extract.document_omissions(d, .Some(styles), o, root))
         .Records => std.json.encode<extract.RecordDocument>(extract.document_records(d, .Some(styles), o, root))
         .Grids => std.json.encode<extract.GridReport>(extract.document_grids(d, .Some(styles), root))

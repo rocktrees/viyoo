@@ -1,0 +1,74 @@
+/// Byte ranges into the visible text only. A range never crosses an entered
+/// article boundary or a gap reported by the paired reader.
+namespace extract
+
+@derive(std.Json)
+pub struct Passage {
+    pub start_byte: u64
+    pub end_byte: u64
+    pub article_node: u32
+    pub first_node: u32
+    pub last_node: u32
+}
+
+@derive(std.Json)
+pub struct PassageReport {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub passages: Vec<Passage>
+    pub passages_truncated: bool
+    pub omissions: Vec<OmissionLocation>
+    pub omissions_truncated: bool
+    pub causes: Vec<str>
+}
+
+priv struct PassageLog {
+    enabled: bool = false
+    cut: bool = true
+    articles: Vec<u32> = []
+    spans: Vec<Passage> = []
+    causes: Vec<str> = []
+    truncated: bool = false
+}
+
+/// Record a policy category only. Never echo an attribute or discarded value.
+priv fn omission_cause(d: dom.Document, n: base.NodeId, warning: str, strict: bool) -> str {
+    if warning is "hidden_prose" | "hidden_structure" | "partial_grid" { return "visibility" }
+    if interactive(d, n) { return "interactive" }
+    if d.is_element(n, base.atom.HEADER) {
+        let parent = d.nodes[n.ix].parent
+        if parent.is_some() && d.is_element(parent, base.atom.BODY) { return "header" }
+    }
+    let token = noise_token(d, n, strict)
+    if token == "comments" { return "comments" }
+    if token is "widget" | "sidebar" | "popup" | "overlay" { return "layout" }
+    "boilerplate"
+}
+
+priv fn record_span(mut log: PassageLog, n: base.NodeId, start: u64, end: u64) {
+    if start == end || log.truncated { return }
+    let count = log.spans.len()
+    if log.cut || count == 0 {
+        if count >= 1024 { log.truncated = true; return }
+        let owner: u32 = if log.articles.is_empty() { 0 } else { log.articles[log.articles.len()-1] }
+        log.spans.push(Passage { start_byte: start, end_byte: end, article_node: owner, first_node: n.ix, last_node: n.ix })
+        log.cut = false
+    } else {
+        log.spans[count-1].end_byte = end
+        log.spans[count-1].last_node = n.ix
+    }
+}
+
+pub fn document_passages(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> PassageReport {
+    let r = Reader { at: root, paired: true, locations: OmissionLog { enabled: true }, passages: PassageLog { enabled: true } }
+    let pair = read_pair(mut r, d, st, o)
+    // A partial grid clears the views after traversal. Never retain dangling offsets.
+    if pair.text.is_empty() { r.passages.spans = []; r.passages.truncated = false }
+    PassageReport { markdown: move pair.markdown, text: move pair.text,
+        fallback: pair.fallback, warnings: move pair.warnings,
+        passages: move r.passages.spans, passages_truncated: r.passages.truncated,
+        omissions: move r.locations.items, omissions_truncated: r.locations.truncated,
+        causes: move r.passages.causes }
+}

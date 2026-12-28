@@ -1,0 +1,32 @@
+namespace extract
+
+test "form prose retains the hold and separates sibling articles and control gaps" {
+    let long = ""
+    for _ in 0..48 { long.push("text ") }
+    let d = page("<form><article>$long<span hidden>private</span>Å<b>03</b></article><article>04</article></form>")
+    let report = document_form_prose(d,.None,Options {},d.root)
+    let pair = document_pair(d,.None,Options {},d.root)
+    assert report.fallback && report.fallback == pair.fallback
+    assert report.text == pair.text && report.markdown == pair.markdown && report.warnings == pair.warnings
+    assert report.form_prose.len() == 3 && !report.form_prose_truncated
+    assert report.form_prose[1].text == "Å03" && report.form_prose[2].text == "04"
+    assert report.form_prose[0].scope_node == report.form_prose[1].scope_node
+    assert report.form_prose[1].scope_node != report.form_prose[2].scope_node
+    assert !std.json.encode<FormProse>(report).contains("private")
+}
+
+test "form prose rejects ambiguous content and clears a truncated review" {
+    let long = ""
+    for _ in 0..48 { long.push("text ") }
+    for html in ["<form>$long</form>", "<form role=search><main>$long</main></form>",
+        "<form><label><article>$long</article></label></form>",
+        "<form><article>$long<table><tr><td>03</table></article></form>"] {
+        let d = page(html)
+        assert document_form_prose(d,.None,Options {},d.root).form_prose.is_empty()
+    }
+    let many = ""
+    for _ in 0..257 { many.push("<article>entry</article>") }
+    let d = page("<form>$many</form>")
+    let r = document_form_prose(d,.None,Options {},d.root)
+    assert r.form_prose_truncated && r.form_prose.is_empty()
+}

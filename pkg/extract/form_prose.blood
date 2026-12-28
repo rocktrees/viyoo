@@ -1,0 +1,164 @@
+/// Review static landmarks inside an omitted form without reopening the clean pair.
+namespace extract
+
+@derive(std.Json)
+pub struct FormBlock {
+    pub form_node: u32
+    pub scope_node: u32
+    pub first_node: u32
+    pub last_node: u32
+    pub text: str
+}
+
+@derive(std.Json)
+pub struct FormProse {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub form_prose: Vec<FormBlock> = []
+    pub form_prose_truncated: bool = false
+}
+
+priv struct FormScan {
+    scopes: Vec<u32> = []
+    value: Plain = Plain { bytes: std.bytes.Bytes.new() }
+    first: u32 = 0
+    last: u32 = 0
+    remaining: u64 = 131072
+    visits: u64 = 32768
+}
+
+priv fn close_prose(mut scan: FormScan, mut result: FormProse, form: base.NodeId) {
+    if scan.value.bytes.len() == 0 { return }
+    if result.form_prose.len() >= 256 { result.form_prose_truncated = true; return }
+    let text = scan.value.bytes.into_str_lossy()
+    scan.value = Plain { bytes: std.bytes.Bytes.new() }
+    result.form_prose.push(FormBlock { form_node: form.ix, scope_node: scan.scopes[scan.scopes.len()-1],
+        first_node: scan.first, last_node: scan.last, text: move text })
+}
+
+/// Use a positive list. Unknown widgets, controls, labels, output, templates,
+/// tables, shadow hosts and editable subtrees are opaque, including their children.
+priv fn prose_element(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId, tag: Tag, known: [ClassFlag], wrapper: bool) -> bool {
+    let x: view dom.Node = d.nodes[n.ix]
+    let a = x.name
+    if !(x.ns is .Html) || x.shadow.is_some() { return false }
+    if d.has_attr(n, base.atom.CONTENTEDITABLE) || d.has_attr(n, base.atom.ONCLICK) { return false }
+    if d.atoms.find("inert") is .Some(key) && d.has_attr(n,key) { return false }
+    let role = std.text.ascii_lower_str(base.own(attr_or(d,n,base.atom.ROLE)))
+    if !(role is "" | "main" | "article" | "heading" | "presentation" | "none" | "list" | "listitem" | "region") { return false }
+    if wrapper {
+        if a != base.atom.FORM || !role.is_empty() || !noise_token(d,n,true).is_empty() { return false }
+    } else {
+        if document_noise(d,n,tag,true) { return false }
+        if !(tag is .P | .Heading | .Br | .Quote | .Ol | .Ul | .Li | .A | .Em | .Strong | .Abbr | .Code | .Sub | .Sup | .Q)
+            && a != base.atom.HTML && a != base.atom.BODY && a != base.atom.DIV && a != base.atom.SPAN
+            && a != base.atom.ARTICLE && a != base.atom.MAIN && a != base.atom.SECTION && a != base.atom.HEADER
+            && a != base.atom.SMALL && a != base.atom.MARK && a != base.atom.TIME && a != base.atom.U { return false }
+        if a == base.atom.MENU { return false }
+    }
+    prose_visible(d,st,n,tag,known)
+}
+
+priv fn prose_visible(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId, tag: Tag, known: [ClassFlag]) -> bool {
+    if concealed(d,n) || std.text.ascii_lower_str(base.own(attr_or(d,n,base.atom.ARIA_HIDDEN))) == "true" { return false }
+    if st is .Some(styles) {
+        if n.ix.to_u64() >= styles.of_node.len() { return false }
+        let ix = styles.of_node[n.ix]
+        if ix == css.NO_STYLE || styles.pool[ix].opacity <= 0.0 { return false }
+    }
+    shows(d,st,n,tag,known) is .Yes
+}
+
+priv fn scan_form(mut scan: FormScan, mut result: FormProse, d: dom.Document, st: Option<view css.Styles>,
+    form: base.NodeId, tags: [Tag], known: [ClassFlag], isolate: bool = false, inside_landmark: bool = false) {
+    // Recheck even ancestors outside a selected root. Never recover across an
+    // unknown boundary, including a detached fragment or shadow root.
+    let p = form
+    let enclosing = base.NO_NODE
+    while p != d.root {
+        if scan.visits == 0 { result.form_prose_truncated = true; return }
+        scan.visits -= 1
+        if p.is_none() || !(d.nodes[p.ix].kind is .Element) { return }
+        if isolate && source_restricted(d,p) { return }
+        if isolate && p == form && d.is_element(form,base.atom.DIV) {
+            if !protected_wrapper(d,st,p,known,inside_landmark) { return }
+        } else if !prose_element(d,st,p,tag_of(tags,d.nodes[p.ix]),known,p == form) { return }
+        if inside_landmark && enclosing.is_none() && (d.is_element(p,base.atom.ARTICLE) || d.is_element(p,base.atom.MAIN)) {
+            enclosing = p
+        }
+        p = d.nodes[p.ix].parent
+    }
+    if inside_landmark {
+        if enclosing.is_none() { return }
+        scan.scopes = [enclosing.ix]
+    }
+    let n = d.nodes[form.ix].first
+    let leave = false
+    while n.is_some() && n != form {
+        if scan.visits == 0 { result.form_prose_truncated = true; return }
+        scan.visits -= 1
+        let x: view dom.Node = d.nodes[n.ix]
+        if x.kind is .Element {
+            let tag = tag_of(tags,x)
+            if !leave && (!prose_element(d,st,n,tag,known,false) || (isolate && source_restricted(d,n))) {
+                close_prose(mut scan, mut result, form)
+            } else {
+                let landmark = x.name == base.atom.ARTICLE || x.name == base.atom.MAIN
+                if landmark || x.name == base.atom.SECTION || tag is .Li ||
+                    (isolate && (x.name == base.atom.DIV || tag is .Heading | .P | .Quote)) {
+                    close_prose(mut scan, mut result, form)
+                    if landmark {
+                        if leave { scan.scopes.truncate(scan.scopes.len()-1) }
+                        else { scan.scopes.push(n.ix) }
+                    }
+                } else if tag is .P | .Block | .Heading | .Br | .Quote | .Ol | .Ul {
+                    if scan.value.bytes.len() > 0 { scan.value.lines = 1 }
+                }
+                if !leave {
+                    if x.first.is_some() { n = x.first; continue }
+                    leave = true
+                    continue
+                }
+            }
+        } else if x.kind is .Text | .CData && !scan.scopes.is_empty() {
+            if x.text.len() > scan.remaining { result.form_prose_truncated = true; return }
+            scan.remaining -= x.text.len()
+            let before = scan.value.bytes.len()
+            plain_run(mut scan.value,x.text,.Normal)
+            if scan.value.bytes.len() > before {
+                if before == 0 { scan.first = n.ix }
+                scan.last = n.ix
+            }
+        }
+        if result.form_prose_truncated { return }
+        if x.next.is_some() { n = x.next; leave = false }
+        else { n = x.parent; leave = true }
+    }
+    // The outer landmark belongs to the caller, so there is no matching
+    // leave event to flush a trailing inline run before the next wrapper.
+    if inside_landmark {
+        close_prose(mut scan,mut result,form)
+        scan.scopes.clear()
+    }
+}
+
+pub fn document_form_prose(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> FormProse {
+    let r = Reader { at: root, paired: true, locations: OmissionLog { enabled: true } }
+    let pair = read_pair(mut r,d,st,o)
+    let out = FormProse { markdown: move pair.markdown, text: move pair.text,
+        fallback: pair.fallback, warnings: move pair.warnings, form_prose_truncated: r.locations.truncated }
+    if !r.omissions.filtered_prose || r.omissions.partial_grid || out.form_prose_truncated { return out }
+    let tags = tag_table(d,st.is_some())
+    let known = class_flags(d)
+    let scan = FormScan {}
+    for site in r.locations.items {
+        let form = base.NodeId { ix: site.node }
+        if site.warnings[0] == "filtered_prose" && d.is_element(form,base.atom.FORM) {
+            scan_form(mut scan,mut out,d,st,form,tags,known)
+            if out.form_prose_truncated { out.form_prose = []; break }
+        }
+    }
+    out
+}

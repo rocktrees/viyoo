@@ -1,0 +1,380 @@
+/// A review index for one static snapshot. Never repair a gap using another view.
+namespace extract
+
+@derive(Copy, std.Json)
+pub struct ContextScope {
+    pub form: u32 = 0
+    pub main: u32 = 0
+    pub article: u32 = 0
+    pub section: u32 = 0
+    pub item: u32 = 0
+}
+
+@derive(std.Json)
+pub struct ContextBlock {
+    pub kind: str
+    pub gap_kind: str = ""
+    pub scope: ContextScope
+    pub node: u32 = 0
+    pub level: u32 = 0
+    pub first_node: u32 = 0
+    pub last_node: u32 = 0
+    pub text: str = ""
+    pub headings: Vec<u32> = []
+}
+
+/// One isolated static text run. The matching gap still breaks the outline.
+@derive(std.Json)
+pub struct ComponentText {
+    pub node: u32
+    pub slot_node: u32
+    pub gap_node: u32
+    pub interrupted: bool
+    pub hint: str
+    pub first_node: u32
+    pub last_node: u32
+    pub text: str
+}
+
+@derive(std.Json)
+pub struct ContextReport {
+    pub markdown: str
+    pub text: str
+    pub fallback: bool
+    pub warnings: Vec<str>
+    pub context: Vec<ContextBlock> = []
+    pub form_context: Vec<ContextBlock> = []
+    pub form_context_truncated: bool = false
+    pub disclosures: Vec<Disclosure> = []
+    pub disclosures_truncated: bool = false
+    pub landmark_runs: Vec<ProtectedRun> = []
+    pub landmarks_truncated: bool = false
+    pub protected_runs: Vec<ProtectedRun> = []
+    pub protected_truncated: bool = false
+    pub sources: Vec<SourceRange> = []
+    pub sources_truncated: bool = false
+    pub components_truncated: bool = false
+    pub components: Vec<ComponentText> = []
+    pub context_truncated: bool = false
+    pub grids: Vec<SemanticGrid> = []
+    pub grid_warnings: Vec<str> = []
+}
+
+priv struct ContextScan {
+    isolated_form: bool = false
+    valid_root: bool = false
+    restricted_root: bool = false
+    recovery: ComponentBudget = ComponentBudget {}
+    scope: ContextScope = ContextScope {}
+    ancestors: Vec<ContextScope> = []
+    path: Vec<base.NodeId> = []
+    heading: base.NodeId = base.NO_NODE
+    damaged: bool = false
+    value: Plain = Plain { bytes: std.bytes.Bytes.new() }
+    first: u32 = 0
+    last: u32 = 0
+    budget: u64 = 262144
+    visits: u64 = 65536
+    tables: Vec<u32> = []
+}
+
+priv fn heading_rank(d: dom.Document, n: base.NodeId) -> u32 {
+    let a = d.nodes[n.ix].name
+    if a == base.atom.H1 { return 1 }
+    if a == base.atom.H2 { return 2 }
+    if a == base.atom.H3 { return 3 }
+    if a == base.atom.H4 { return 4 }
+    if a == base.atom.H5 { return 5 }
+    6
+}
+
+priv fn context_push(mut out: ContextReport, move b: ContextBlock) {
+    if out.context.len() >= 1024 { out.context_truncated = true; return }
+    out.context.push(move b)
+}
+
+priv fn context_close(mut s: ContextScan, mut out: ContextReport, d: dom.Document) {
+    let h = s.heading
+    if h.is_none() && s.value.bytes.len() == 0 { return }
+    let text = s.value.bytes.into_str_lossy()
+    s.value = Plain { bytes: std.bytes.Bytes.new() }
+    if h.is_some() && (s.damaged || text.trim_view().is_empty()) {
+        s.path.clear()
+        context_push(mut out,ContextBlock { kind:"gap", gap_kind:"heading", scope:s.scope, node:h.ix })
+        return
+    }
+    let b = ContextBlock { kind:"prose", scope:s.scope, first_node:s.first, last_node:s.last, text:move text }
+    if s.isolated_form && h.is_none() {
+        // Record the closest enclosing block, even for nested inline markup.
+        let p = d.nodes[s.first].parent
+        while p.is_some() {
+            if s.visits == 0 { out.context_truncated = true; return }
+            s.visits -= 1
+            let a = d.nodes[p.ix].name
+            if a == base.atom.P || a == base.atom.DIV || a == base.atom.LI ||
+                a == base.atom.ARTICLE || a == base.atom.SECTION || a == base.atom.MAIN ||
+                a == base.atom.BLOCKQUOTE || a == base.atom.HEADER {
+                b.node = p.ix
+                break
+            }
+            p = d.nodes[p.ix].parent
+        }
+    }
+    if h.is_some() {
+        b.kind = "heading"
+        b.node = h.ix
+        b.level = heading_rank(d,h)
+        while !s.path.is_empty() && heading_rank(d,s.path[s.path.len()-1]) >= b.level {
+            s.path.truncate(s.path.len()-1)
+        }
+    }
+    for title in s.path { b.headings.push(title.ix) }
+    if h.is_some() { s.path.push(h) }
+    context_push(mut out,move b)
+}
+
+priv fn context_gap(mut s: ContextScan, mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>,
+    n: base.NodeId, tag: Tag, tags: [Tag], known: [ClassFlag], blocked: bool) {
+    if s.heading.is_some() { s.damaged = true; return }
+    context_close(mut s,mut out,d)
+    s.path.clear()
+    let x: view dom.Node = d.nodes[n.ix]
+    let reason = if blocked { "role" }
+        else if tag is .Inline && x.ns is .Html && d.atoms.text(x.name).contains("-") {
+            if s.scope.form != 0 { "component_form" }
+            else { component_gap(mut s.recovery,mut out,d,st,n,tags,known) }
+        }
+        else if tag is .Script | .Skip { "noncontent" }
+        else if tag is .Button | .Input | .Label || x.name == base.atom.FORM { "control" }
+        else if tag is .Media | .Svg | .Img | .Math { "media" }
+        else if tag is .Table | .Dl | .Dt | .Dd { "structure" }
+        else if x.name == base.atom.DETAILS || tag is .Summary { "disclosure" }
+        else if document_noise(d,n,tag,true) { "noise" }
+        else { "other" }
+    context_push(mut out,ContextBlock { kind:"gap", gap_kind:move reason, scope:s.scope, node:n.ix })
+}
+
+/// Scope transitions invalidate the preceding outline, including on return
+/// from a nested section. A missing heading is preferable to a borrowed one.
+priv fn context_boundary(mut s: ContextScan, mut out: ContextReport, d: dom.Document, n: base.NodeId, leave: bool) {
+    context_close(mut s,mut out,d)
+    s.path.clear()
+    if leave {
+        s.scope = s.ancestors[s.ancestors.len()-1]
+        s.ancestors.truncate(s.ancestors.len()-1)
+        return
+    }
+    if s.ancestors.len() >= 128 { out.context_truncated = true; return }
+    s.ancestors.push(s.scope)
+    let a = d.nodes[n.ix].name
+    if a == base.atom.FORM { s.scope = ContextScope { form:n.ix } }
+    else if a == base.atom.MAIN { s.scope.main = n.ix }
+    else if a == base.atom.ARTICLE { s.scope.article = n.ix }
+    else if a == base.atom.SECTION { s.scope.section = n.ix }
+    else { s.scope.item = n.ix }
+}
+
+/// Grids have their own header and geometry checks. Also reject editable
+/// or hidden descendants before associating the grid with a prose scope.
+priv fn context_grid(mut s: ContextScan, mut out: ContextReport, d: dom.Document,
+    st: Option<view css.Styles>, top: base.NodeId, tags: [Tag], known: [ClassFlag]) -> bool {
+    let at = top
+    while at.is_some() {
+        if s.visits == 0 { out.context_truncated = true; return false }
+        s.visits -= 1
+        let x: view dom.Node = d.nodes[at.ix]
+        if x.kind is .Element {
+            let tag = tag_of(tags,x)
+            if d.has_attr(at,base.atom.CONTENTEDITABLE) || d.has_attr(at,base.atom.ONCLICK) ||
+                x.shadow.is_some() || concealed(d,at) || record_hidden(d,st,at) ||
+                !(shows(d,st,at,tag,known) is .Yes) { return false }
+            if d.atoms.find("inert") is .Some(key) && d.has_attr(at,key) { return false }
+            if !(tag is .Table | .Caption | .Tr | .RowGroup | .Cell) &&
+                !prose_element(d,st,at,tag,known,false) { return false }
+        }
+        at = d.next_in(at,top)
+    }
+    true
+}
+
+priv fn context_walk(mut s: ContextScan, mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>,
+    root: base.NodeId, forms: Vec<u32>, tags: [Tag], known: [ClassFlag]) {
+    let p = d.nodes[root.ix].parent
+    while p.is_some() && p != d.root {
+        if s.visits == 0 { out.context_truncated = true; return }
+        s.visits -= 1
+        if !(d.nodes[p.ix].kind is .Element) || !prose_element(d,st,p,tag_of(tags,d.nodes[p.ix]),known,false) { return }
+        if source_restricted(d,p) {
+            if s.isolated_form { return }
+            s.restricted_root = true
+        }
+        p = d.nodes[p.ix].parent
+    }
+    s.valid_root = true
+    let n = root
+    let leave = false
+    while n.is_some() && !out.context_truncated {
+        if s.visits == 0 { out.context_truncated = true; return }
+        s.visits -= 1
+        let x: view dom.Node = d.nodes[n.ix]
+        let descend = x.kind is .Document
+        if x.kind is .Element {
+            let tag = tag_of(tags,x)
+            let a = x.name
+            let wrapper = a == base.atom.FORM && forms.contains(n.ix)
+            let scope = wrapper || a == base.atom.ARTICLE || a == base.atom.MAIN || a == base.atom.SECTION || tag is .Li
+            let role = std.text.ascii_lower_str(base.own(attr_or(d,n,base.atom.ROLE)))
+            let blocked = role is "heading" | "article" | "main" | "listitem" | "region" &&
+                !(tag is .Heading || a == base.atom.ARTICLE || a == base.atom.MAIN || a == base.atom.SECTION || tag is .Li)
+            if !leave && tag is .Table && s.scope.form == 0 && s.heading.is_none() &&
+                context_grid(mut s,mut out,d,st,n,tags,known) {
+                context_close(mut s,mut out,d)
+                s.tables.push(n.ix)
+                context_push(mut out,ContextBlock { kind:"table", scope:s.scope, node:n.ix })
+                s.path.clear()
+            } else if !leave && (blocked || (s.isolated_form && source_restricted(d,n)) || !prose_element(d,st,n,tag,known,wrapper) ||
+                    (s.heading.is_some() && (scope || tag is .Heading))) {
+                if a != base.atom.HEAD { context_gap(mut s,mut out,d,st,n,tag,tags,known,blocked) }
+            } else {
+                descend = true
+                if scope {
+                    context_boundary(mut s,mut out,d,n,leave)
+                } else if tag is .Heading {
+                    if leave {
+                        if s.heading == n { context_close(mut s,mut out,d); s.heading = base.NO_NODE }
+                    } else if s.scope.form == 0 || s.scope.main != 0 || s.scope.article != 0 {
+                        context_close(mut s,mut out,d)
+                        s.heading = n
+                        s.damaged = false
+                    }
+                } else if s.isolated_form && (a == base.atom.DIV || a == base.atom.HEADER ||
+                        tag is .P | .Quote | .Ol | .Ul || (d.atoms.find("itemscope") is .Some(key) && d.has_attr(n,key))) {
+                    if s.heading.is_some() { s.damaged = true }
+                    else {
+                        context_close(mut s,mut out,d)
+                        if !(tag is .P) || (d.atoms.find("itemscope") is .Some(key) && d.has_attr(n,key)) {
+                            s.path.clear()
+                        }
+                    }
+                } else if a == base.atom.DIV && s.heading.is_none() {
+                    // Separately authored cards cannot form a single quotation.
+                    context_close(mut s,mut out,d)
+                } else if tag is .P | .Block | .Br | .Quote | .Ol | .Ul {
+                    if s.value.bytes.len() > 0 { s.value.lines = 1 }
+                }
+                if leave && !s.path.is_empty() && d.nodes[s.path[s.path.len()-1].ix].parent == n {
+                    context_close(mut s,mut out,d)
+                    s.path.clear()
+                }
+            }
+        } else if x.kind is .Text | .CData && (s.scope.form == 0 || s.scope.article != 0 || s.scope.main != 0) {
+            if x.text.len() > s.budget { out.context_truncated = true; return }
+            s.budget -= x.text.len()
+            let before = s.value.bytes.len()
+            plain_run(mut s.value,x.text,.Normal)
+            if s.value.bytes.len() > before {
+                if before == 0 { s.first = n.ix }
+                s.last = n.ix
+            }
+        }
+        if descend && !leave {
+            if x.first.is_some() { n = x.first }
+            else { leave = true }
+            continue
+        }
+        if n == root { break }
+        if x.next.is_some() { n = x.next; leave = false }
+        else { n = x.parent; leave = true }
+    }
+    if !out.context_truncated { context_close(mut s,mut out,d) }
+}
+
+pub fn document_context(d: dom.Document, st: Option<view css.Styles>, o: Options, root: base.NodeId) -> ContextReport {
+    let r = Reader { at:root, paired:true, sources:SourceLog { enabled:true }, locations:OmissionLog { enabled:true } }
+    let pair = read_pair(mut r,d,st,o)
+    let out = ContextReport { markdown:move pair.markdown, text:move pair.text, fallback:pair.fallback,
+        warnings:move pair.warnings, context_truncated:r.locations.truncated }
+    if out.context_truncated || r.omissions.partial_grid || out.warnings.contains("excluded_root") { return out }
+    let forms: Vec<u32> = []
+    for site in r.locations.items {
+        if site.warnings[0] == "filtered_prose" && d.is_element(base.NodeId { ix:site.node },base.atom.FORM) { forms.push(site.node) }
+    }
+    let s = ContextScan {}
+    let tags = tag_table(d,st.is_some())
+    let known = class_flags(d)
+    context_walk(mut s,mut out,d,st,root,forms,tags,known)
+    if out.context_truncated { out.context = []; out.components = []; return out }
+    if out.components_truncated { out.components = [] }
+    out.sources_truncated = r.sources.truncated
+    if s.valid_root && !s.restricted_root && !out.sources_truncated && !out.text.is_empty() { out.sources = move r.sources.ranges }
+    if s.valid_root && !s.restricted_root && (r.omissions.filtered_prose || r.omissions.filtered_structure) {
+        let scan = FormScan {}
+        let review = FormProse { markdown:"", text:"", fallback:true, warnings:[] }
+        for site in r.locations.items {
+            let n = base.NodeId { ix:site.node }
+            // A table or definition list anywhere in the omitted form can
+            // classify it as structural. Inspect only its passive landmarks.
+            let structured_form = site.warnings[0] == "filtered_structure" && d.is_element(n,base.atom.FORM)
+            let layout = site.warnings[0] == "filtered_prose" && d.is_element(n,base.atom.DIV)
+            if !structured_form && !layout { continue }
+            scan_form(mut scan,mut review,d,st,n,tags,known,true)
+            if review.form_prose_truncated { out.protected_truncated = true; break }
+        }
+        if !out.protected_truncated {
+            for run in review.form_prose {
+                out.protected_runs.push(ProtectedRun { wrapper:run.form_node, scope:run.scope_node,
+                    first_node:run.first_node, last_node:run.last_node, text:run.text.clone() })
+            }
+        }
+        recover_form_context(mut out,d,st,r.locations,tags,known)
+    }
+    if s.valid_root && !s.restricted_root {
+        review_landmarks(mut out,d,st,tags,known)
+        review_disclosures(mut out,d,st,tags,known)
+    }
+    if !s.tables.is_empty() {
+        let report = document_grids(d,st,root)
+        out.grid_warnings = move report.grid_warnings
+        for grid in report.grids {
+            if s.tables.contains(grid.table_node) { out.grids.push(grid.clone()) }
+        }
+    }
+    out
+}
+
+/// Inspect only forms actually withheld from the paired reader. The review
+/// index never changes the primary outline, clean views or warning decision.
+priv fn recover_form_context(mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>, log: OmissionLog, tags: [Tag], known: [ClassFlag]) {
+    let visits: u64 = 32768
+    let budget: u64 = 131072
+    let review = ContextReport { markdown:"", text:"", fallback:true, warnings:[] }
+    for site in log.items {
+        let n = base.NodeId { ix:site.node }
+        if !(site.warnings[0] is "filtered_prose" | "filtered_structure") || !d.is_element(n,base.atom.FORM) { continue }
+        let state = ContextScan { isolated_form:true, visits:visits, budget:budget }
+        let allowed: Vec<u32> = [site.node]
+        context_walk(mut state,mut review,d,st,n,allowed,tags,known)
+        if review.context_truncated { out.form_context_truncated = true; return }
+        visits = state.visits
+        budget = state.budget
+    }
+    out.form_context = move review.context
+}
+
+/// A contentinfo div can wrap body paragraphs. Leave the gap intact.
+/// Review only within the selected outline and never inherit its headings.
+priv fn review_landmarks(mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>, tags: [Tag], known: [ClassFlag]) {
+    let scan = FormScan {}
+    let review = FormProse { markdown:"", text:"", fallback:true, warnings:[] }
+    for gap in out.context {
+        if gap.gap_kind != "noise" || gap.scope.form != 0 || (gap.scope.main == 0 && gap.scope.article == 0) { continue }
+        let n = base.NodeId { ix:gap.node }
+        if !d.is_element(n,base.atom.DIV) || attr_or(d,n,base.atom.ROLE) != "contentinfo" { continue }
+        scan_form(mut scan,mut review,d,st,n,tags,known,true,true)
+        if review.form_prose_truncated { out.landmarks_truncated = true; return }
+    }
+    for run in review.form_prose {
+        out.landmark_runs.push(ProtectedRun { wrapper:run.form_node, scope:run.scope_node,
+            first_node:run.first_node, last_node:run.last_node, text:run.text.clone() })
+    }
+}

@@ -1,0 +1,44 @@
+namespace extract
+
+test "passages separate comments from sibling articles and keep the original hold" {
+    let long = ""
+    for _ in 0..80 { long.push("é") }
+    let d = page("<main><article>Red <b>03</b></article><div class='comments' id='private'>$long</div><article>Blue 03</article></main>")
+    let p = document_passages(d, .None, Options {}, d.root)
+    let pair = document_pair(d, .None, Options {}, d.root)
+    assert p.text == pair.text && p.markdown == pair.markdown && p.fallback && pair.fallback
+    assert p.warnings.len() == 1 && p.warnings[0] == "filtered_prose"
+    assert p.causes.len() == 1 && p.causes[0] == "comments"
+    assert p.omissions.len() == 1 && p.omissions[0].scope_kind == "main"
+    assert p.passages.len() == 2 && !p.passages_truncated
+    let a = p.passages[0]
+    let b = p.passages[1]
+    assert a.article_node != 0 && a.article_node != b.article_node
+    assert a.first_node != a.last_node && a.end_byte <= b.start_byte
+    let json = std.json.encode<PassageReport>(p)
+    assert !json.contains("é") && !json.contains("private")
+}
+
+test "passages split at short gaps below the prose warning threshold" {
+    let d = page("<article>Å<span hidden>private</span>β<div role=article>inside</div>after</article>")
+    let p = document_passages(d, .None, Options {}, d.root)
+    assert p.passages.len() == 4 && p.omissions.is_empty() && p.causes.is_empty()
+    assert p.passages[0].end_byte == 2 && p.passages[1].start_byte == 2
+    assert p.passages[0].article_node == p.passages[1].article_node
+    assert p.passages[2].article_node != p.passages[1].article_node
+    assert p.passages[3].article_node == p.passages[0].article_node
+    assert !p.text.contains("private")
+}
+
+test "passages discard offsets for withheld text and cap diagnostic work" {
+    let d = page("Start<table><tr><td>01<td hidden>02</table>End")
+    let p = document_passages(d, .None, Options {}, d.root)
+    assert p.fallback && p.passages.is_empty() && p.text.is_empty()
+    assert p.causes.len() == 1 && p.causes[0] == "visibility"
+    let html = ""
+    for _ in 0..1025 { html.push("<article>ok</article>") }
+    let many = page(html)
+    let q = document_passages(many, .None, Options {}, many.root)
+    assert q.passages.len() == 1024 && q.passages_truncated
+    assert q.text == document_pair(many, .None, Options {}, many.root).text
+}
