@@ -493,6 +493,11 @@ pub fn check_job(j: Job) fails { ApiError } {
     if j.prefer_markdown && !(j.what is .Markdown) { fail bad("prefer_markdown requires markdown") }
     let records = j.outputs.contains(.Tables)
     let grids = j.outputs.contains(.Grids)
+    if j.outputs.contains(.Clean) && (!(j.what is .Render) || j.outputs.len() != 2 ||
+        !j.outputs.contains(.Text) || j.clean_document || j.main_only || j.article_only ||
+        j.html.is_none() || j.scripts || !j.actions.is_empty()) {
+        fail bad("clean requires only text and clean with supplied HTML, JavaScript off and no actions or filtering flags")
+    }
     let forms = j.outputs.contains(.FormProse) || j.outputs.contains(.Context)
     if forms && (j.html.is_none() || j.scripts || !j.actions.is_empty() || !j.clean_document || j.outputs.len() != 3) {
         fail bad("form_prose or context requires static HTML, JavaScript off, no actions and clean_document with markdown and text")

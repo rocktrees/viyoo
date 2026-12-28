@@ -31,7 +31,7 @@ test "openapi is JSON and lists all page endpoints" {
     let outputs = fields.get("outputs")?
     let names = outputs.get("items")?.get("enum")?
     // Count available names separately from the limit on one request.
-    assert names.len() == 11
+    assert names.len() == 12
     assert outputs.get("maxItems")?.as_u64() == .Some(5)
     let bundle = Job { what: .Render }
     for i in 0..names.len() {
@@ -41,7 +41,7 @@ test "openapi is JSON and lists all page endpoints" {
     assert bundle.outputs.contains(.Screenshot) && bundle.outputs.contains(.Html)
     assert bundle.outputs.contains(.Markdown) && bundle.outputs.contains(.Text) && bundle.outputs.contains(.Evaluate)
     assert bundle.outputs.contains(.Tables) && bundle.outputs.contains(.Grids) && bundle.outputs.contains(.Omissions)
-    assert bundle.outputs.contains(.Passages) && bundle.outputs.contains(.FormProse) && bundle.outputs.contains(.Context)
+    assert bundle.outputs.contains(.Passages) && bundle.outputs.contains(.FormProse) && bundle.outputs.contains(.Context) && bundle.outputs.contains(.Clean)
     assert fields.get("clock_ms")?.get("type")?.as_str() == .Some("number")
     assert fields.get("format")?.get("enum")?.encode().contains(r#""csv""#)
     for op in ["render","screenshot","markdown","html","text","links","metadata","tables","extract","evaluate","pdf"] {

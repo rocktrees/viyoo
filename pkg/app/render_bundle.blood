@@ -7,9 +7,10 @@ priv fn add_output(mut job: Job, name: str) fails { ApiError } {
         "grids" => .Grids
         "omissions" => .Omissions
         "passages" => .Passages
+        "clean" => .Clean
         "form_prose" => .FormProse
         "context" => .Context
-        _ => fail bad("outputs: choose screenshot, markdown, html, text, data or clean document tables, grids, omissions, passages, form_prose or context")
+        _ => fail bad("outputs: choose screenshot, markdown, html, text, data, text with clean or clean document tables, grids, omissions, passages, form_prose or context")
     }
     if job.outputs.contains(kind) { fail bad("duplicate output") }
     job.outputs.push(kind)
@@ -36,8 +37,8 @@ priv fn scroll_action(v: std.json.Value) -> Action fails { ApiError } {
 priv fn bundle(mut page: web.Page, job: Job, until: u64) -> Output needs { std.tasks.Tasks } fails { web.LoadError } {
     let b = std.bytes.Bytes.new()
     b.push_byte('{')
-    for kind in [What.Screenshot, What.Markdown, What.Html, What.Text, What.Evaluate] {
-        if job.outputs.is_empty() && kind is .Text | .Evaluate { continue }
+    for kind in [What.Screenshot, What.Markdown, What.Html, What.Text, What.Clean, What.Evaluate] {
+        if job.outputs.is_empty() && kind is .Text | .Clean | .Evaluate { continue }
         if !job.outputs.is_empty() && !job.outputs.contains(kind) { continue }
         if kind is .Evaluate { release_export_cache(mut page,std.perf.rss_bytes() ?? 0) }
         let part = one_output(mut page, job, kind, until)?
@@ -48,6 +49,9 @@ priv fn bundle(mut page: web.Page, job: Job, until: u64) -> Output needs { std.t
             b.push_str(",\"width\":${part.width},\"height\":${part.height},\"base64\":\"")
             b.push_str(std.enc.base64_str(part.body, .Standard))
             b.push_str("\"}")
+        } else if kind is .Clean {
+            b.push_str("\"clean\":")
+            b.push_bytes(part.body)
         } else if kind is .Evaluate {
             b.push_str("\"data\":")
             b.push_bytes(part.body)

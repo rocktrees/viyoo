@@ -4,7 +4,7 @@
 namespace app
 
 @derive(Copy, Eq, Show, std.Json)
-pub enum What { Screenshot, Markdown, Html, Text, Links, Metadata, Extract, Evaluate, Pdf, Tables, Render, Grids, Omissions, Passages, FormProse, Context }
+pub enum What { Screenshot, Markdown, Html, Text, Links, Metadata, Extract, Evaluate, Pdf, Tables, Render, Grids, Omissions, Passages, FormProse, Context, Clean }
 
 @derive(Copy, Eq, Show, std.Json)
 pub enum ImageFormat { Png, Jpeg }

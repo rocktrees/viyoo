@@ -28,3 +28,24 @@ Check opt-in output parity against standalone commands, including warning,
 short, incomplete and selector cases. Track exact matches separately
 from downstream usefulness, cost, and accepted evidence. These checks
 cover tested cases only. Expand them when discovering a difference.
+
+## Request both views from one static page
+
+```sh
+"$VIYOO" render --no-js --html '<main>Article</main><footer>Links</footer>' --outputs text,clean
+python3 -B tests/smoke/companion.py "$VIYOO" "$UPSTREAM"
+```
+
+For HTTP, post the following JSON to `/v1/render`.
+
+```json
+{"html":"<main>Article</main><footer>Links</footer>","javascript":false,"outputs":["text","clean"]}
+```
+
+The top-level `text` is ordinary text. The nested `clean` object contains
+the existing clean pair (`markdown`, `text`, `warnings`, `fallback`).
+A withheld pair leaves ordinary text intact. Never concatenate the two.
+The request requires supplied HTML, disabled scripts, no actions or
+filtering flags, and exactly those two outputs in either order. An optional
+selector must match one node. Request plain text alone when only that
+view is needed. Size and timeout limits still apply to the entire response.
