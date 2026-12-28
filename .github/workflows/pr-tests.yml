@@ -96,6 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           browser="$HOME/.local/bin/blood-browser"
+          python3 -B tests/smoke/blood_parity.py "$browser"
+          python3 -B tests/smoke/companion.py "$browser"
           node "$GITHUB_WORKSPACE/tests/smoke/smoke.mjs" "$browser" --js
           node "$GITHUB_WORKSPACE/packaging/font-smoke.mjs" "$browser"
 

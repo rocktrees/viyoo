@@ -49,3 +49,22 @@ The request requires supplied HTML, disabled scripts, no actions or
 filtering flags, and exactly those two outputs in either order. An optional
 selector must match one node. Request plain text alone when only that
 view is needed. Size and timeout limits still apply to the entire response.
+
+## Regression fixtures
+
+The PR and ARM64 smoke jobs run the one-argument version of
+`blood_parity.py` against saved text from the independent Blood
+v0.1.1 build at `e10f75252b1e7b4317a4c102a86fdd6ffe5cbeb2`. The
+48 cases cover three synthetic HTML documents, eight command lines
+and both script settings. The companion smoke test independently
+checks the nested pair against standalone clean extraction.
+
+For a reviewed upstream update, generate a separate candidate snapshot
+from an unmodified upstream binary. Review changes before replacing
+any fixture. Never regenerate expected output from the fork.
+
+```sh
+cd tests/smoke
+python3 -B -c 'import blood_parity as b, json, sys; print(json.dumps(b.capture(sys.argv[1]), indent=2, ensure_ascii=False))' "$UPSTREAM" > candidate.json
+diff -u blood-v0.1.1.json candidate.json
+```

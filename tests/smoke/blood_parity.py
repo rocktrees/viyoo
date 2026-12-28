@@ -1,10 +1,12 @@
 """Compare unmodified extraction commands against an independent upstream binary."""
 
+import json
+from pathlib import Path
 import subprocess
 import sys
 
 
-def run(upstream, fork):
+def cases():
     docs = [
         (
             '<title>Å</title><main><a href="https://example.invalid/x">X</a>'
@@ -29,20 +31,32 @@ def run(upstream, fork):
         ["render", "--outputs", "text,markdown,html"],
         ["eval", "--script", "document.title"],
     ]
-    count = 0
     for i, html in enumerate(docs):
         for command in commands:
             for flags in ([], ["--no-js"]):
                 args = command + flags + ["--html", html]
-                results = [
-                    subprocess.check_output([exe, *args], timeout=15)
-                    for exe in (upstream, fork)
-                ]
-                if results[0] != results[1]:
-                    raise ValueError(f"fixture {i} differs on {command} {flags}")
-                count += 1
-    print(f"{count} matching default extraction results")
+                yield f"fixture {i} {command} {flags}", args
+
+
+def capture(binary):
+    return {
+        key: subprocess.check_output([binary, *args], timeout=15).decode("utf-8")
+        for key, args in cases()
+    }
 
 
 if __name__ == "__main__":
-    run(*sys.argv[1:])
+    snapshot = Path(__file__).with_name("blood-v0.1.1.json")
+    if len(sys.argv) == 2:
+        expected = json.loads(snapshot.read_text(encoding="utf-8"))
+    elif len(sys.argv) == 3:
+        expected = capture(sys.argv[1])
+    else:
+        raise SystemExit("usage: blood_parity.py [UPSTREAM] VIYOO")
+    actual = capture(sys.argv[-1])
+    if expected.keys() != actual.keys():
+        raise ValueError("Blood fixture list changed")
+    for key, value in expected.items():
+        if actual[key] != value:
+            raise ValueError(f"{key} differs from Blood")
+    print(f"{len(actual)} matching default extraction results")
