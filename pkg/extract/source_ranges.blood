@@ -120,12 +120,16 @@ priv fn source_restricted(d: dom.Document, n: base.NodeId) -> bool {
     std.text.ascii_lower_str(base.own(attr_or(d,n,base.atom.ARIA_HIDDEN).trim_view())) == "true"
 }
 
-priv fn protected_wrapper(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId, known: [ClassFlag]) -> bool {
+priv fn protected_wrapper(d: dom.Document, st: Option<view css.Styles>, n: base.NodeId, known: [ClassFlag], landmark: bool) -> bool {
     let x: view dom.Node = d.nodes[n.ix]
     if !(x.ns is .Html) || x.shadow.is_some() || x.name != base.atom.DIV || source_restricted(d,n) ||
-        d.has_attr(n,base.atom.ROLE) || d.has_attr(n,base.atom.CONTENTEDITABLE) || d.has_attr(n,base.atom.ONCLICK) { return false }
+        d.has_attr(n,base.atom.CONTENTEDITABLE) || d.has_attr(n,base.atom.ONCLICK) { return false }
     if d.atoms.find("inert") is .Some(key) && d.has_attr(n,key) { return false }
-    if !noise_token(d,n,false).is_empty() { return false }
+    if landmark {
+        return attr_or(d,n,base.atom.ROLE) == "contentinfo" && noise_token(d,n,true).is_empty() &&
+            prose_visible(d,st,n,.Block,known)
+    }
+    if d.has_attr(n,base.atom.ROLE) || !noise_token(d,n,false).is_empty() { return false }
     let layout = false
     for key in [base.atom.ID,base.atom.CLASS] {
         for word in words(std.text.ascii_lower_str(base.own(attr_or(d,n,key)))) {

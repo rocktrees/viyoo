@@ -257,3 +257,23 @@ and structural warnings disqualify a location. A hit is a place to look.
 A qualification outside that landmark may still apply. Check the quote
 and headings independently and retain the original fallback. Run
 `python3 -B tests/smoke/isolated.py VIYOO` to exercise these boundaries.
+
+### Content inside footer landmarks
+
+A generic `div role="contentinfo"` can wrap long passages in the middle
+of a document. The clean reader still excludes it. The optional static
+context response now includes `landmark_runs` for separate review.
+Each run identifies the wrapper, literal main or article scope, first
+and last contributing text nodes, and text. It has no paired byte range
+and inherits no heading. A genuine footer inside an article can also
+use this role. Never assume these passages are authoritative.
+
+The wrapper must appear as a noise gap inside the selected main or
+article. The reader checks ancestors and refuses hidden, interactive
+and restricted containers. Actual footer elements and other landmark
+roles remain excluded. Paragraphs, controls and wrapper boundaries
+break runs. Up to 256 runs share a 128 KiB input text budget and
+32,768 traversal steps. If these limits are exceeded, the array is
+empty and `landmarks_truncated` is true. Check `context_truncated` too.
+Ordinary Blood output, both clean views, warnings, gaps and the
+existing protected form and layout views retain their contracts.

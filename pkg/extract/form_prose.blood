@@ -72,19 +72,27 @@ priv fn prose_visible(d: dom.Document, st: Option<view css.Styles>, n: base.Node
 }
 
 priv fn scan_form(mut scan: FormScan, mut result: FormProse, d: dom.Document, st: Option<view css.Styles>,
-    form: base.NodeId, tags: [Tag], known: [ClassFlag], isolate: bool = false) {
+    form: base.NodeId, tags: [Tag], known: [ClassFlag], isolate: bool = false, inside_landmark: bool = false) {
     // Recheck even ancestors outside a selected root. Never recover across an
     // unknown boundary, including a detached fragment or shadow root.
     let p = form
+    let enclosing = base.NO_NODE
     while p != d.root {
         if scan.visits == 0 { result.form_prose_truncated = true; return }
         scan.visits -= 1
         if p.is_none() || !(d.nodes[p.ix].kind is .Element) { return }
         if isolate && source_restricted(d,p) { return }
         if isolate && p == form && d.is_element(form,base.atom.DIV) {
-            if !protected_wrapper(d,st,p,known) { return }
+            if !protected_wrapper(d,st,p,known,inside_landmark) { return }
         } else if !prose_element(d,st,p,tag_of(tags,d.nodes[p.ix]),known,p == form) { return }
+        if inside_landmark && enclosing.is_none() && (d.is_element(p,base.atom.ARTICLE) || d.is_element(p,base.atom.MAIN)) {
+            enclosing = p
+        }
         p = d.nodes[p.ix].parent
+    }
+    if inside_landmark {
+        if enclosing.is_none() { return }
+        scan.scopes = [enclosing.ix]
     }
     let n = d.nodes[form.ix].first
     let leave = false
@@ -127,6 +135,12 @@ priv fn scan_form(mut scan: FormScan, mut result: FormProse, d: dom.Document, st
         if result.form_prose_truncated { return }
         if x.next.is_some() { n = x.next; leave = false }
         else { n = x.parent; leave = true }
+    }
+    // The outer landmark belongs to the caller, so there is no matching
+    // leave event to flush a trailing inline run before the next wrapper.
+    if inside_landmark {
+        close_prose(mut scan,mut result,form)
+        scan.scopes.clear()
     }
 }
 

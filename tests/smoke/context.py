@@ -16,7 +16,13 @@ def run(binary, baseline):
         old = cli(baseline, html, names[:2], *args)
         assert {key: r[key] for key in old} == old
         assert "PRIVATE" not in json.dumps(
-            [r["context"], r["grids"], r["components"], r["protected_runs"]]
+            [
+                r["context"],
+                r["grids"],
+                r["components"],
+                r["protected_runs"],
+                r["landmark_runs"],
+            ]
         )
         assert not r["context_truncated"] or not (r["context"] or r["grids"])
         assert (
@@ -38,6 +44,71 @@ def run(binary, baseline):
                 assert not raw[end:a].strip()
             end, group = b, span["group"]
         return r
+
+    # Review only. A role cannot attach neighboring headings or enter the pair.
+    fragment = '<div role="contentinfo"><p>North <b>03</b></p><p>East</p></div>'
+    page = "<main><h2>Morning</h2>" + fragment + "<p>Later</p></main>"
+    result = check(page)
+    assert "North" not in result["text"] and not result["warnings"]
+    assert not result["context"][-1]["headings"]
+    gaps = [b for b in result["context"] if b["kind"] == "gap" and b["scope"]["main"]]
+    (gap,) = gaps
+    assert [r["text"] for r in result["landmark_runs"]] == ["North 03", "East"]
+    for run in result["landmark_runs"]:
+        assert run["scope"] == gap["scope"]["main"] and run["wrapper"] == gap["node"]
+        assert run["first_node"] and run["last_node"]
+    adjacent = (
+        "<main><div role=contentinfo>One</div><div role=contentinfo>Two</div>"
+        "</main><article><div role=contentinfo>Three</div></article><article>Four</article>"
+    )
+    blocks = check(adjacent)["landmark_runs"]
+    assert [r["text"] for r in blocks] == ["One", "Two", "Three"]
+    assert len({r["wrapper"] for r in blocks}) == 3
+    assert blocks[0]["scope"] == blocks[1]["scope"] != blocks[2]["scope"]
+    http(binary, adjacent, check(adjacent), "context")
+    assert not check(fragment)["landmark_runs"]
+    assert not check(page, "--selector", "h2")["landmark_runs"]
+    for outer in (
+        "footer",
+        "nav",
+        "aside",
+        "form",
+        "button",
+        "div hidden",
+        "div inert",
+        "div tabindex=0",
+        "div contenteditable",
+        "div aria-hidden=true",
+    ):
+        assert not check(f"<main><{outer}>{fragment}</{outer.split()[0]}></main>")[
+            "landmark_runs"
+        ]
+    for attr in (
+        "hidden",
+        "style='opacity:0'",
+        "onclick='x()'",
+        "aria-hidden=true",
+        "contenteditable",
+        "inert",
+        "class=comments",
+        "tabindex=0",
+        "slot=test",
+    ):
+        assert not check(page.replace("<div ", f"<div {attr} "))["landmark_runs"]
+    for role in ("navigation", "banner", "complementary", "dialog", "form"):
+        assert not check(page.replace("contentinfo", role))["landmark_runs"]
+    damaged = (
+        "<article><div role=contentinfo>Before<input value=PRIVATE>"
+        "<p hidden>PRIVATE</p><table><tr><td>PRIVATE</td></tr></table>"
+        "<x-unknown>PRIVATE</x-unknown>After</div></article>"
+    )
+    assert [b["text"] for b in check(damaged)["landmark_runs"]] == ["Before", "After"]
+    for count in (256, 257):
+        r = check(
+            "<article><div role=contentinfo>" + "<p>A</p>" * count + "</div></article>"
+        )
+        assert r["landmarks_truncated"] == (count > 256)
+        assert len(r["landmark_runs"]) == (0 if count > 256 else count)
 
     html = (
         "<form><main><article><section><h1>Å</h1><h2>North</h2>"

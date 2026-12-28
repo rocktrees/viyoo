@@ -25,6 +25,7 @@ def isolated_prose(report):
                 "components_truncated",
             )
         )
+        or report.get("landmarks_truncated", False) is not False
         or report["grid_warnings"]
     ):
         return

@@ -45,6 +45,8 @@ pub struct ContextReport {
     pub context: Vec<ContextBlock> = []
     pub form_context: Vec<ContextBlock> = []
     pub form_context_truncated: bool = false
+    pub landmark_runs: Vec<ProtectedRun> = []
+    pub landmarks_truncated: bool = false
     pub protected_runs: Vec<ProtectedRun> = []
     pub protected_truncated: bool = false
     pub sources: Vec<SourceRange> = []
@@ -324,6 +326,7 @@ pub fn document_context(d: dom.Document, st: Option<view css.Styles>, o: Options
         }
         recover_form_context(mut out,d,st,r.locations,tags,known)
     }
+    if s.valid_root && !s.restricted_root { review_landmarks(mut out,d,st,tags,known) }
     if !s.tables.is_empty() {
         let report = document_grids(d,st,root)
         out.grid_warnings = move report.grid_warnings
@@ -351,4 +354,22 @@ priv fn recover_form_context(mut out: ContextReport, d: dom.Document, st: Option
         budget = state.budget
     }
     out.form_context = move review.context
+}
+
+/// A contentinfo div can wrap body paragraphs. Leave the gap intact.
+/// Review only within the selected outline and never inherit its headings.
+priv fn review_landmarks(mut out: ContextReport, d: dom.Document, st: Option<view css.Styles>, tags: [Tag], known: [ClassFlag]) {
+    let scan = FormScan {}
+    let review = FormProse { markdown:"", text:"", fallback:true, warnings:[] }
+    for gap in out.context {
+        if gap.gap_kind != "noise" || gap.scope.form != 0 || (gap.scope.main == 0 && gap.scope.article == 0) { continue }
+        let n = base.NodeId { ix:gap.node }
+        if !d.is_element(n,base.atom.DIV) || attr_or(d,n,base.atom.ROLE) != "contentinfo" { continue }
+        scan_form(mut scan,mut review,d,st,n,tags,known,true,true)
+        if review.form_prose_truncated { out.landmarks_truncated = true; return }
+    }
+    for run in review.form_prose {
+        out.landmark_runs.push(ProtectedRun { wrapper:run.form_node, scope:run.scope_node,
+            first_node:run.first_node, last_node:run.last_node, text:run.text.clone() })
+    }
 }
