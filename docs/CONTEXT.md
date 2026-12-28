@@ -229,6 +229,33 @@ there was no eligible omission. Never join runs across a gap, import a label
 from another outline or treat a recovered passage as approval to skip the
 original source.
 
+### Matching passive form passages to ordinary text
+
+For manual review, render the same HTML with the same settings twice. Request
+ordinary text and the clean context report separately. Pass both outputs to
+[the optional review helper](../tools/prose_review.py).
+
+```python
+from prose_review import isolated_form_prose
+
+for index in isolated_form_prose(report, ordinary_text):
+    block = report["form_context"][index]
+    # Inspect the original node range and its local scope.
+```
+
+A result identifies one whole block that occurs once in ordinary text.
+Matching preserves case and punctuation, normalizes NFC and whitespace,
+and requires word separation by whitespace or a document edge. Gaps under
+the same main or article disqualify the passage. Controls outside both
+landmarks cannot supply text. The helper rejects partial reports and
+unrecognized warnings. An empty clean view is possible when the form
+wraps the whole article. Its fallback decision stays in force.
+
+Keep the original report and ordinary text unchanged. A matching block
+cannot establish applicability, authorship, completeness or publication
+rights. The helper attaches no headings and merges no passages. It runs
+only when explicitly invoked.
+
 ## Inspecting a held page
 
 Run `python3 -B tests/smoke/blood_parity.py UPSTREAM VIYOO` with an

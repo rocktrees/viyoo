@@ -77,3 +77,70 @@ def isolated_prose(report):
         text = literal(b["text"])
         if text and counts[text] == 1 and literal(raw[start:end].decode()) == text:
             yield i, j
+
+
+def isolated_form_prose(report, ordinary):
+    """Yield form_context indices for entire passages witnessed by ordinary text.
+
+    Compare one snapshot, preserving punctuation and case. A match locates
+    prose for inspection only. No heading or neighboring text is attached.
+    """
+    warnings = set(report["warnings"])
+    if (
+        report["fallback"] is not True
+        or not warnings.intersection({"filtered_prose", "filtered_structure"})
+        or warnings
+        - {
+            "filtered_prose",
+            "filtered_structure",
+            "hidden_prose",
+            "relaxed_classes",
+            "empty_view",
+        }
+        or report["grid_warnings"]
+        or any(
+            report.get(k) is not False
+            for k in ("context_truncated", "form_context_truncated")
+        )
+        or any(v is not False for k, v in report.items() if k.endswith("_truncated"))
+    ):
+        return
+
+    def literal(text):
+        return " ".join(normalize("NFC", text).split())
+
+    blocks = report["form_context"]
+    # A missing qualifier anywhere in the same article or main can change
+    # the meaning. A control outside the landmark cannot supply context.
+    interrupted = {
+        b["scope"][key]
+        for b in blocks
+        if b["kind"] == "gap"
+        for key in ("main", "article")
+        if b["scope"][key]
+    }
+    plain = literal(ordinary)
+    counts = Counter(literal(b["text"]) for b in blocks if b["kind"] == "prose")
+    for index, block in enumerate(blocks):
+        scope = block["scope"]
+        if (
+            block["kind"] != "prose"
+            or not scope["form"]
+            or not (scope["main"] or scope["article"])
+            or interrupted.intersection((scope["main"], scope["article"]))
+            or not block["node"]
+            or not block["first_node"]
+            or not block["last_node"]
+        ):
+            continue
+        text = literal(block["text"])
+        if not text or counts[text] != 1:
+            continue
+        pos = plain.find(text)
+        if pos < 0 or pos != plain.rfind(text):
+            continue
+        end = pos + len(text)
+        if (pos == 0 or plain[pos - 1] == " ") and (
+            end == len(plain) or plain[end] == " "
+        ):
+            yield index
