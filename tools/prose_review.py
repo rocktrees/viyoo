@@ -17,25 +17,27 @@ def isolated_prose(report):
         or warnings - {"hidden_prose", "filtered_prose"}
     ):
         return
-    yield from _intact(report)
+    for i, j, gaps in _intact(report):
+        if not gaps:
+            yield i, j
 
 
 def article_prose(report):
-    """Yield (context, source) indices for single-node article prose on clear pages.
+    """Yield (context, source, gap indices) for review on warning-free pages.
 
     Check the entire block against ordinary output separately. Never infer
     relationships to sibling blocks, including lists following a paragraph.
     """
     if report["fallback"] is not False or report["warnings"]:
         return
-    for i, j in _intact(report):
+    for i, j, gaps in _intact(report):
         block = report["context"][i]
         if (
             block["scope"]["article"]
             and not block["scope"]["item"]
             and block["first_node"] == block["last_node"] != 0
         ):
-            yield i, j
+            yield i, j, gaps
 
 
 def _intact(report):
@@ -60,15 +62,13 @@ def _intact(report):
         return " ".join(normalize("NFC", text).split())
 
     blocks, spans = report["context"], report["sources"]
-    # A gap may contain a qualifier. Disqualify the entire enclosing
-    # landmark even when the candidate is in a different child container.
-    touched = {
-        node
-        for b in blocks
-        if b["kind"] == "gap"
-        for node in b["scope"].values()
-        if node
-    }
+    # A gap elsewhere in the landmark may contain a qualifier.
+    touched = {}
+    for i, block in enumerate(blocks):
+        if block["kind"] == "gap":
+            for node in set(block["scope"].values()) - {0}:
+                touched.setdefault(node, []).append(i)
+    gaps = {node: tuple(indices) for node, indices in touched.items()}
     interrupted = {s["group"] for s in spans if s["interrupted"]}
     keys = [(s["first_node"], s["last_node"]) for s in spans]
     by_nodes = {key: i for i, key in enumerate(keys)}
@@ -81,7 +81,7 @@ def _intact(report):
             continue
         scope = b["scope"]
         root = scope["article"] or scope["main"]
-        if not root or root in touched or scope["form"]:
+        if not root or scope["form"]:
             continue
         j = by_nodes.get((b["first_node"], b["last_node"]))
         if j is None:
@@ -101,7 +101,7 @@ def _intact(report):
             continue
         text = literal(b["text"])
         if text and counts[text] == 1 and literal(raw[start:end].decode()) == text:
-            yield i, j
+            yield i, j, gaps.get(root, ())
 
 
 def isolated_form_prose(report, ordinary):

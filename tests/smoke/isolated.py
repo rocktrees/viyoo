@@ -21,7 +21,12 @@ def run(binary):
     whole = "<article>" + intact + "<ul><li>Exception</li></ul></article>"
     clear = read(whole)
     before = copy.deepcopy(clear)
-    ((i, j),) = article_prose(clear)
+    ((i, j, gaps),) = article_prose(clear)
+    assert not gaps
+    with_gap = copy.deepcopy(clear)
+    blocks = with_gap["context"]
+    blocks.append(dict(kind="gap", text="", scope=blocks[i]["scope"]))
+    assert list(article_prose(with_gap)) == [(i, j, (len(blocks)-1,))]
     assert clear["context"][i]["text"] == "One observation – café."
     assert clear["sources"][j]["first_node"] == clear["context"][i]["first_node"]
     assert clear == before and not list(isolated_prose(clear))
