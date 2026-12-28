@@ -1,5 +1,7 @@
 # Structured extraction roadmap
 
+[Preserve Blood compatibility](COMPATIBILITY.md) across every milestone. Keep additional detail opt-in and measure it independently.
+
 The goal is to let a caller answer two questions: **where did a value come
 from, and what context could be missing?** For example, a schedule may
 contain `03` twice, once under Monday and once under Tuesday. Returning
