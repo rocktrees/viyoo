@@ -285,6 +285,13 @@ A qualification outside that landmark may still apply. Check the quote
 and headings independently and retain the original fallback. Run
 `python3 -B tests/smoke/isolated.py VIYOO` to exercise these boundaries.
 
+For a clear response, `article_prose(report)` in the same module yields
+the same index pairs. It requires one uninterrupted text node in an article,
+outside list items and forms. Compare the whole block against ordinary text
+and the archived quotation. Read neighboring blocks separately, including
+qualifications in any following list. The helper supplies locations only.
+It never clears a warning or changes default output.
+
 ### Content inside footer landmarks
 
 A generic `div role="contentinfo"` can wrap long passages in the middle

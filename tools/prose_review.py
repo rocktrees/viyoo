@@ -1,4 +1,4 @@
-"""Find isolated visible prose for manual review on a held context response.
+"""Find isolated visible prose for manual review in a context response.
 
 Return positions only. Never change the page decision, join runs or infer
 applicability. Use the original report for all headings, gaps and offsets.
@@ -15,7 +15,32 @@ def isolated_prose(report):
         report["fallback"] is not True
         or not warnings
         or warnings - {"hidden_prose", "filtered_prose"}
-        or any(
+    ):
+        return
+    yield from _intact(report)
+
+
+def article_prose(report):
+    """Yield (context, source) indices for single-node article prose on clear pages.
+
+    Check the entire block against ordinary output separately. Never infer
+    relationships to sibling blocks, including lists following a paragraph.
+    """
+    if report["fallback"] is not False or report["warnings"]:
+        return
+    for i, j in _intact(report):
+        block = report["context"][i]
+        if (
+            block["scope"]["article"]
+            and not block["scope"]["item"]
+            and block["first_node"] == block["last_node"] != 0
+        ):
+            yield i, j
+
+
+def _intact(report):
+    if (
+        any(
             report[k] is not False
             for k in (
                 "context_truncated",
