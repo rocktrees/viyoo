@@ -7,7 +7,7 @@ from pathlib import Path
 from form_prose import cli
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from prose_review import isolated_prose
+from prose_review import article_prose, isolated_prose
 
 
 def run(binary):
@@ -17,6 +17,26 @@ def run(binary):
     omit = "<form><p>" + "Filtered note " * 60 + "</p></form>"
     visible = "<p>Å −03 <b>mm</b></p>"
     article = "<article><h2>Label</h2>" + visible + "</article>"
+    intact = "<p>One observation – café.</p>"
+    whole = "<article>" + intact + "<ul><li>Exception</li></ul></article>"
+    clear = read(whole)
+    before = copy.deepcopy(clear)
+    ((i, j, gaps),) = article_prose(clear)
+    assert not gaps
+    with_gap = copy.deepcopy(clear)
+    blocks = with_gap["context"]
+    blocks.append(dict(kind="gap", text="", scope=blocks[i]["scope"]))
+    assert list(article_prose(with_gap)) == [(i, j, (len(blocks)-1,))]
+    assert clear["context"][i]["text"] == "One observation – café."
+    assert clear["sources"][j]["first_node"] == clear["context"][i]["first_node"]
+    assert clear == before and not list(isolated_prose(clear))
+    for html in (article, whole * 2, omit + whole, "<main>" + intact + "</main>",
+                 "<article><ul><li>Only an item</li></ul></article>"):
+        assert not list(article_prose(read(html)))
+    for edit in ({"warnings": ["unknown"]}, {"sources_truncated": True},
+                 {"fallback": True}, {"text": "another snapshot"}):
+        assert not list(article_prose(clear | edit))
+
     report = read(omit + article)
     before = copy.deepcopy(report)
     ((i, j),) = isolated_prose(report)
