@@ -1,4 +1,5 @@
-"""Opt-in HTTP transport for Viyoo readers. The caller supplies public URL and robots policy."""
+"""Opt-in public HTTPS acquisition. The caller owns DNS, egress, robots and pacing."""
+
 import gzip
 import io
 import re
@@ -6,17 +7,42 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import timezone
+from datetime import UTC
 from email.utils import parsedate_to_datetime
+from html import unescape
 from urllib.parse import urljoin, urlsplit
 
 LIMIT = 2_500_000
-DENIAL = re.compile(r"(?i)\b(access denied|verify (?:that )?you are human|captcha required|"
-                    r"too many requests|request blocked|checking your browser|just a moment\.\.\.)\b")
+DENIAL = re.compile(
+    r"(?i)\b(access denied|verify (?:that )?you are human|captcha required|"
+    r"too many requests|request blocked|checking your browser|just a moment)\b"
+)
+DOCUMENT = ("text/html", "application/xhtml+xml")
+ASSETS = {
+    "script": ("text/javascript", "application/javascript"),
+    "stylesheet": ("text/css",),
+}
 
 
 class Stop(Exception):
     """Policy or acquisition failure. Never pass an HTTP error body to extraction."""
+
+
+def checked(url):
+    try:
+        p = urlsplit(url)
+        if (
+            p.scheme == "https"
+            and p.hostname
+            and p.netloc == p.hostname
+            and re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", p.netloc)
+            and len(url) <= 2048
+            and not re.search(r"[\x00-\x20\x7f\\#]", url)
+        ):
+            return p
+    except ValueError:
+        pass
+    raise Stop("policy")
 
 
 def delay(header, now, floor):
@@ -26,7 +52,7 @@ def delay(header, now, floor):
     try:
         end = parsedate_to_datetime(value)
         if end.tzinfo is None:
-            end = end.replace(tzinfo=timezone.utc)
+            end = end.replace(tzinfo=UTC)
         return max(floor, end.timestamp() - now)
     except (TypeError, ValueError, OverflowError):
         return floor
@@ -37,39 +63,84 @@ class Exact(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def unpack(response, types):
+    h = response.headers
+    mime = h.get_content_type()
+    if mime not in types:
+        raise Stop("mime")
+    raw = response.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        raise Stop("oversize")
+    encoding = h.get("Content-Encoding", "identity").lower().strip()
+    if encoding == "gzip":
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+            raw = stream.read(LIMIT + 1)
+    elif encoding != "identity":
+        raise Stop("encoding")
+    if len(raw) > LIMIT:
+        raise Stop("oversize")
+    return raw, mime
+
+
 class Guard:
-    """One per crawl. Serialize requests per origin, sharing cooldowns within the crawl."""
+    """One per crawl. Serialize requests per origin and share cooldowns within the crawl."""
 
     def __init__(self, authorize, agent, *, clock=time.time, client=None):
         self.authorize = authorize
         self.agent = agent
         self.clock = clock
-        self.client = client or urllib.request.build_opener(Exact, urllib.request.ProxyHandler({}))
+        self.client = client or urllib.request.build_opener(
+            Exact, urllib.request.ProxyHandler({})
+        )
         self.until = {}
         self.locks = {}
         self.lock = threading.Lock()
 
     def pause(self, origin, header, minimum):
         now = self.clock()
-        self.until[origin] = max(self.until.get(origin, 0), now + delay(header, now, minimum))
+        self.until[origin] = max(
+            self.until.get(origin, 0), now + delay(header, now, minimum)
+        )
 
     def fetch(self, url, counters):
-        origin = urlsplit(url)
-        if origin.scheme != "https" or not origin.hostname or origin.netloc != origin.hostname:
-            raise Stop("policy")
+        return self._get(url, counters, DOCUMENT)
+
+    def asset(self, page, url, kind, counters):
+        origin = checked(page)
+        asset = checked(url)
+        suffix = {"script": (".js", ".mjs"), "stylesheet": (".css",)}.get(kind)
+        if (
+            not suffix
+            or origin.netloc != asset.netloc
+            or asset.query
+            or not re.fullmatch(r"/[a-zA-Z0-9_/.-]+", asset.path)
+            or ".." in asset.path
+            or not asset.path.endswith(suffix)
+        ):
+            raise Stop("asset_policy")
+        return self._get(url, counters, ASSETS[kind])
+
+    def _get(self, url, counters, types):
+        origin = checked(url)
         key = origin.hostname
         with self.lock:
             lock = self.locks.setdefault(key, threading.Lock())
+        retried = False
         with lock:
             for hop in range(3):
                 if self.until.get(key, 0) > self.clock():
                     raise Stop("cooldown")
-                # Check DNS, URL policy, robots and host pacing on EVERY hop.
                 if not self.authorize(url):
                     raise Stop("policy")
-                req = urllib.request.Request(url, headers={"User-Agent": self.agent,
-                    "Accept": "text/html,application/xhtml+xml", "Accept-Language":"en-US,en;q=0.9",
-                    "Accept-Encoding":"gzip"})
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        "User-Agent": self.agent,
+                        "Accept": ",".join(types),
+                        "Accept-Language": "en-US,en;q=0.9",
+                        "Accept-Encoding": "gzip",
+                    },
+                )
                 counters["requests"] = counters.get("requests", 0) + 1
                 try:
                     response = self.client.open(req, timeout=15)
@@ -78,18 +149,32 @@ class Guard:
                         header = exc.headers.get("Retry-After")
                         if exc.code in (301, 302, 303, 307, 308) and not header:
                             dest = urljoin(url, exc.headers.get("Location", ""))
-                            target = urlsplit(dest)
-                            if (not hop and target.scheme == origin.scheme and target.netloc == key
-                                    and not target.query and not target.fragment
-                                    and target.path.rstrip("/") == origin.path.rstrip("/")
-                                    and dest != url):
+                            target = checked(dest)
+                            if (
+                                types == DOCUMENT
+                                and not hop
+                                and target.netloc == key
+                                and target.query == origin.query
+                                and dest != url
+                                and target.path
+                                in (origin.path + "/", origin.path.removesuffix("/"))
+                                and target.path != origin.path
+                            ):
                                 url = dest
                                 continue
                             raise Stop("redirect") from None
-                        if exc.code in (401, 403, 429, 451, 503) or header:
-                            self.pause(key, header, 900 if exc.code in (429, 503) else 3600)
-                        if exc.code in (502, 504) and not header and not counters.get("retry"):
-                            counters["retry"] = 1
+                        if exc.code in (401, 402, 403, 407, 429, 451, 503) or header:
+                            self.pause(
+                                key, header, 900 if exc.code in (429, 503) else 3600
+                            )
+                        if (
+                            exc.code in (502, 504)
+                            and not header
+                            and not retried
+                            and types == DOCUMENT
+                        ):
+                            retried = True
+                            counters["retry"] = counters.get("retry", 0) + 1
                             time.sleep(1)
                             continue
                         raise Stop("http_" + str(exc.code)) from None
@@ -97,25 +182,96 @@ class Guard:
                     if response.status != 200 or response.geturl() != url:
                         raise Stop("unexpected_response")
                     h = response.headers
-                    if h.get_content_type() not in ("text/html","application/xhtml+xml"):
-                        raise Stop("mime")
-                    raw = response.read(LIMIT + 1)
-                    if len(raw) > LIMIT:
-                        raise Stop("oversize")
-                    encoding = h.get("Content-Encoding", "identity").lower()
-                    if encoding == "gzip":
-                        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
-                            raw = stream.read(LIMIT + 1)
-                    elif encoding != "identity":
-                        raise Stop("encoding")
-                    if len(raw) > LIMIT:
-                        raise Stop("oversize")
+                    if h.get("cf-mitigated", "").lower() == "challenge" or h.get(
+                        "Retry-After"
+                    ):
+                        self.pause(key, h.get("Retry-After"), 3600)
+                        raise Stop("challenge")
+                    raw, mime = unpack(response, types)
+                    if types != DOCUMENT:
+                        return raw, mime
                     html = raw.decode(h.get_content_charset() or "utf-8", "strict")
                     if len(html.encode()) > 3_000_000:
                         raise Stop("oversize")
-                    title = re.search(r"<title\b[^>]*>([^<]*)", html, re.I)
-                    if h.get("cf-mitigated") == "challenge" or (title and DENIAL.search(title[1])):
-                        self.pause(key, h.get("Retry-After"), 3600)
+                    title = re.search(r"<title\b[^>]*>([^<]*)", html, re.IGNORECASE)
+                    headline = re.search(r"<h1\b[^>]*>([^<]*)", html, re.IGNORECASE)
+                    if any(
+                        tag and DENIAL.search(unescape(tag[1]))
+                        for tag in (title, headline)
+                    ) or (not title and DENIAL.search(unescape(html[:1000]))):
+                        self.pause(key, None, 3600)
                         raise Stop("challenge")
                     return html, url
             raise Stop("limit")
+
+
+class PublicPolicy:
+    """Per-run robots decisions for guarded public requests. Unknown policy means hold."""
+
+    def __init__(self, public, wait, agent, *, client=None, clock=time.monotonic):
+        self.public, self.wait, self.agent = public, wait, agent
+        self.client = client or urllib.request.build_opener(
+            Exact, urllib.request.ProxyHandler({})
+        )
+        self.cache = {}
+        self.clock = clock
+
+    def _robots(self, key):
+        from urllib.robotparser import RobotFileParser
+
+        url = "https://" + key + "/robots.txt"
+        policy = RobotFileParser(url)
+        req = urllib.request.Request(url, headers={"User-Agent": self.agent})
+        self.wait(key, 3.5)
+        try:
+            with self.client.open(req, timeout=12) as response:
+                if (
+                    response.status != 200
+                    or response.geturl() != url
+                    or response.headers.get("Retry-After")
+                ):
+                    return None
+                data = response.read(512001)
+                if (
+                    len(data) > 512000
+                    or response.headers.get("cf-mitigated")
+                    or response.headers.get_content_type() != "text/plain"
+                ):
+                    return None
+                text = data.decode("utf-8-sig")
+                if DENIAL.search(text) or ("<html" in text.casefold()):
+                    return None
+                policy.parse(text.splitlines())
+        except urllib.error.HTTPError as exc:
+            with exc:
+                if exc.code not in (404, 410) or exc.headers.get("Retry-After"):
+                    return None
+                policy.allow_all = True
+        except (OSError, ValueError):
+            return None
+        return policy
+
+    def allowed(self, url):
+        key = checked(url).hostname
+        if not self.public(url):
+            return False
+        if key not in self.cache:
+            self.cache[key] = (self.clock(), self._robots(key))
+        when, policy = self.cache[key]
+        # Expired entries remain on hold for this run. Never probe a denied site again.
+        if (
+            not policy
+            or self.clock() - when >= 3600
+            or not policy.can_fetch(self.agent, url)
+        ):
+            return False
+        delay = max(3.5, policy.crawl_delay(self.agent) or 0)
+        rate = policy.request_rate(self.agent)
+        if rate:
+            if rate.requests <= 0:
+                return False
+            delay = max(delay, rate.seconds / rate.requests)
+        if delay > 30:
+            return False
+        self.wait(key, delay)
+        return True
