@@ -151,3 +151,106 @@ def article_index(html, ordinary):
         return None
     return {"heading": list(heading), "paragraphs": spans,
             "image_alternatives": [{"image": n, "alt": alt} for n, alt in index.images]}
+
+
+class _LeadingNavigation(HTMLParser):
+    """Find one explicit inline link trail before article content."""
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.landmarks = 0
+        self.root = self.links = 0
+        self.active = None
+        self.link_start = None
+        self.closed = self.started = False
+        self.nav = []
+        self.heading = []
+        self.document = []
+
+    def handle_starttag(self, tag, attrs):
+        if len(self.stack) >= 128:
+            raise ValueError("depth")
+        blocked = _hidden(attrs) or tag in _BLOCK | {"form"}
+        if tag in ("main", "article") and not self.root:
+            self.landmarks += 1
+            if not blocked and not any(b for _, b in self.stack):
+                self.root = len(self.stack) + 1
+        if self.active:
+            if blocked or tag not in _INLINE:
+                raise ValueError("non-inline content")
+            if tag == "a" and self.active == "nav":
+                if self.link_start is not None:
+                    raise ValueError("nested anchor")
+                self.link_start = len(self.nav)
+        elif self.root and not self.started:
+            if tag in ("nav", "h1"):
+                if any(b for _, b in self.stack) or _hidden(attrs):
+                    raise ValueError("hidden")
+                if tag == "nav" and self.nav:
+                    raise ValueError("multiple trails")
+                self.active = tag
+                self.started = tag == "h1"
+            elif tag in ("p", "table", "li", "blockquote", "pre", "h2", "h3", "h4", "h5", "h6"):
+                self.started = True
+        if tag not in _VOID:
+            self.stack.append((tag, blocked))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack)-1, -1, -1):
+            if self.stack[i][0] == tag:
+                if self.active:
+                    if i != len(self.stack)-1:
+                        raise ValueError("ambiguous close")
+                    if tag == "a" and self.link_start is not None:
+                        if _key("".join(self.nav[self.link_start:])):
+                            self.links += 1
+                        self.link_start = None
+                    if tag == self.active:
+                        self.active = None
+                if self.root and i < self.root:
+                    self.closed = i == self.root-1 and i == len(self.stack)-1
+                    self.root = 0
+                del self.stack[i:]
+                return
+        if self.active:
+            raise ValueError("unbalanced trail")
+
+    def handle_data(self, data):
+        if not self.cdata_elem:
+            self.document.append(data)
+        if self.active == "nav":
+            self.nav.append(data)
+        elif self.active == "h1":
+            self.heading.append(data)
+
+
+def article_navigation(html, ordinary):
+    """Return one half-open navigation range, or None. Keep all other lines."""
+    if not isinstance(html, str) or not isinstance(ordinary, str):
+        return None
+    if not html or not ordinary or max(len(html), len(ordinary)) > 3_000_000:
+        return None
+    index = _LeadingNavigation()
+    try:
+        index.feed(html)
+        index.close()
+    except (ValueError, AssertionError, OverflowError):
+        return None
+    if index.landmarks != 1 or not index.closed or index.links < 2:
+        return None
+    trail = _key("".join(index.nav))
+    heading = _key("".join(index.heading))
+    if not trail or not heading or trail == heading:
+        return None
+    if (_key("".join(index.document)).count(trail) != 1
+            or _key(ordinary).count(trail) != 1):
+        return None
+    hits = []
+    for match in _LINE.finditer(ordinary):
+        key = _key(match[0])
+        if key == trail or key == heading:
+            hits.append((key, match.span()))
+    if [key for key, _ in hits] != [trail, heading]:
+        return None
+    return list(hits[0][1])
