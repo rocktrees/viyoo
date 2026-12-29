@@ -10,6 +10,8 @@ so existing scripts can use it.
 
 [How to scrape with Viyoo](docs/SCRAPING.md) covers public page access, static extraction, isolated JavaScript recovery and evidence checks.
 
+[Viyoo v1.0.0 release notes](docs/VIYOO-V1.md) · [Compatibility policy](docs/COMPATIBILITY.md)
+
 ## Try Viyoo
 
 Build from source on Linux or macOS. Run `doctor` first to check dependencies.
