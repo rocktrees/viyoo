@@ -46,3 +46,36 @@ class ArticleTest(unittest.TestCase):
             self.assertIsNone(article_index(ARTICLE.replace(BODY, source), TEXT))
         self.assertIsNone(article_index("<div>"*140 + ARTICLE, TEXT))
         self.assertIsNone(article_index(ARTICLE, "x"*3_000_001))
+
+
+class NavigationTest(unittest.TestCase):
+    def setUp(self):
+        self.trail = "Home › Reports › Item"
+        self.nav = "<nav><a>Home</a> › <a>Reports</a> › Item</nav>"
+        self.page = "<main>" + self.nav + ARTICLE + "</main>"
+        self.text = "π\r\n" + self.trail + "\r\n" + TEXT
+
+    def test_one_complete_trail_only(self):
+        from viyoo_article import article_navigation
+        for source in (self.page, self.page.replace("</main>", "<h1>Second topic</h1></main>"),
+                       self.page.replace("<nav>", "<nav>  ")):
+            start, stop = article_navigation(source, self.text)
+            self.assertEqual(self.text[start:stop], self.trail)
+            self.assertEqual(self.text[stop:], "\r\n" + TEXT)
+
+    def test_ambiguous_or_unproven_navigation(self):
+        from viyoo_article import article_navigation
+        for source in (ARTICLE, self.page + ARTICLE, self.page[:-7],
+                       self.page.replace("<main>", "<main hidden>"),
+                       self.page.replace("<a>Home", "<a hidden>Home"),
+                       self.page.replace("Home", ""), self.page.replace("<a>", "<span>"),
+                       self.page.replace("<nav>", "<nav><p>"),
+                       self.page.replace("<nav>", "<p>Body</p><nav>"),
+                       self.page.replace("</nav>", ""), self.page + self.nav,
+                       self.page.replace("nav", "div"), "<div>"*129 + self.page):
+            self.assertIsNone(article_navigation(source, self.text), source[:60])
+        for text in (self.text + "\n" + self.trail, self.text.replace("Home", "More Home"),
+                     self.text.replace("Reports", "Reports\n"), TEXT+"\n"+self.trail,
+                     self.text.replace(HEADING,"changed"), self.text+"\n"+HEADING,
+                     None, "x"*3_000_001):
+            self.assertIsNone(article_navigation(self.page, text))
