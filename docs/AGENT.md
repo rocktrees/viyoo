@@ -1,5 +1,7 @@
 # The browser agent and saved scripts
 
+For scraping and structured extraction, start with the [scraping guide](SCRAPING.md).
+
 Start with `blood-browser agent --no-llm`. No listener, login or model
 is required. The same 24 browser tools drive the [prompt](../apps/web/content/docs/agent.mdx),
 the [script API](../apps/web/content/docs/script-api.mdx) and [MCP](MCP.md).
