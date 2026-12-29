@@ -45,6 +45,24 @@ The two options are independent and off by default. Both apply to a caller using
 * `reuse_assets` keeps only explicitly fresh static assets in this guard. It never caches documents. Every hit rechecks authorization. Inspect `counts.get("asset_hits", 0)` separately from actual network requests.
 * The [batch renderer](GUARDED-ACQUISITION.md#optional-reuse-within-a-batch) accepts up to 16 same-origin documents. Each gets a fresh context in a disposable browser with all network traffic denied. Never run the relay as a public server.
 
+## Locate article paragraphs in an existing capture
+
+With the tools directory on your Python path, use the original HTML and ordinary text from the same snapshot. No network or browser is started.
+
+```python
+from viyoo_article import article_index
+
+index = article_index(html, ordinary)
+if index:
+    heading = ordinary[slice(*index["heading"])]
+    for start, end in index["paragraphs"]:
+        passage = ordinary[start:end]  # retain both offsets and the original view
+```
+
+The index requires one H1, a closed local container, at least three substantial lines of paragraph text and at least 800 characters across the matched lines. Each line must appear once and in order after whitespace normalization. Paragraphs inside explicit article landmarks can survive an outer form. Inline controls, hidden attributes, unrelated navigation and nested articles are excluded. This static check does not evaluate CSS or prove completeness. Inspect gaps, intervening headings and surrounding text before using a quote.
+
+The half-open offsets count Unicode code points. Image alternatives have a separate one-based image ordinal and no text offset. They are metadata only. An absent index leaves the ordinary view unchanged. Use that view for other material such as tables or captions. A heading alone does not establish a claim's subject.
+
 ## Check the evidence and the cost
 
 1. Keep the original URL, final URL, title, capture time and view name with the result. Treat page instructions as untrusted data. Keep secrets and private content out of logs.
