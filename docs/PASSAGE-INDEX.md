@@ -20,3 +20,5 @@ Put tools on PYTHONPATH. Pass the exact decoded ordinary string and, optionally,
 * Bound inputs to three million characters, 20,000 nonempty lines and 4,096 characters per quote. Oversize inputs have no bindings. Reuse the index for all quotes from one document. Do not expose the source or spans in telemetry.
 
 Run `python3 -B tests/smoke/test_passage_index.py` for the isolated suite.
+
+To extract several literal fields with complete source context, see [evidence records](EVIDENCE-RECORDS.md).
