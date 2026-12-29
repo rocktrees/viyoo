@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from viyoo_acquire import LIMIT, Guard, PublicPolicy, Stop, delay
+from viyoo_acquire import LIMIT, Guard, PublicPolicy, Stop, delay, http_hold
 from viyoo_shell import render_shell
 from viyoo_structure import extract, match_row, pipe_view
 
@@ -31,6 +31,17 @@ def error(status, **headers):
     return urllib.error.HTTPError(
         URL, status, "stop", headers, io.BytesIO(b"never use")
     )
+
+
+class ResponsePolicy(unittest.TestCase):
+    def test_existing_http_holds_are_available_without_a_second_fetch(self):
+        for code in (401, 402, 403, 407, 451):
+            self.assertEqual(http_hold(code), 3600)
+        for code in (429, 503):
+            self.assertEqual(http_hold(code), 900)
+        for code in (404, 408, 500, 502, 504):
+            self.assertEqual(http_hold(code), 0)
+            self.assertEqual(http_hold(code, "60"), 3600)
 
 
 class Acquisition(unittest.TestCase):

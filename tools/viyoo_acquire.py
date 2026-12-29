@@ -28,6 +28,19 @@ class Stop(Exception):
     """Policy or acquisition failure. Never pass an HTTP error body to extraction."""
 
 
+def http_hold(status, retry_after=None):
+    """Default pause in seconds for an HTTP error, or zero for no extra hold.
+
+    Pass the original Retry-After to the guard's pause handler as well.
+    A zero result grants no permission to retry or to extract an error body.
+    """
+    if status in (429, 503):
+        return 900
+    if status in (401, 402, 403, 407, 451) or retry_after:
+        return 3600
+    return 0
+
+
 def checked(url):
     try:
         p = urlsplit(url)
@@ -225,10 +238,9 @@ class Guard:
                                 url = dest
                                 continue
                             raise Stop("redirect") from None
-                        if exc.code in (401, 402, 403, 407, 429, 451, 503) or header:
-                            self.pause(
-                                key, header, 900 if exc.code in (429, 503) else 3600
-                            )
+                        hold = http_hold(exc.code, header)
+                        if hold:
+                            self.pause(key, header, hold)
                         if (
                             exc.code in (502, 504)
                             and not header
