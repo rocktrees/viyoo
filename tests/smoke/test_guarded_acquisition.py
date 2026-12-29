@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from viyoo_acquire import LIMIT, Guard, PublicPolicy, Stop, delay
 from viyoo_shell import render_shell
-from viyoo_structure import extract, match_row
+from viyoo_structure import extract, match_row, pipe_view
 
 URL = "https://public.example/path"
 SHELL = "<script src='/a.js'></script>"
@@ -205,6 +205,30 @@ class Rows(unittest.TestCase):
         )
         for text in (self.text + " " + self.text, self.text + "2", self.text[:-1]):
             self.assertFalse(extract(self.html, text))
+
+
+class EvidenceView(unittest.TestCase):
+    html = "<table><tr><th>A</th><th>B</th></tr><tr><td>X</td><td>Y</td></tr></table>"
+    text = "Title\r\nA\tB\r\nX\tY\r\nOther\tdata"
+
+    def test_only_witnessed_data_row(self):
+        view = pipe_view(self.html, self.text)
+        self.assertEqual(view, self.text.replace("X\tY", "X | Y"))
+        self.assertEqual(pipe_view(self.html, view), view)
+        self.assertEqual(extract(self.html, self.text)[0]["witness"], "X Y")
+
+    def test_ambiguous_partial_and_unwitnessed(self):
+        for text in (
+            self.text + "\nX\tY",
+            self.text.replace("X\tY", "X\tY extra"),
+            self.text.replace("X\tY", "X Y"),
+            self.text.replace("X\tY", "X\nY"),
+            self.text.replace("A", "C"),
+        ):
+            self.assertEqual(pipe_view(self.html, text), text)
+        for value in ("X|Z", "X | Z"):
+            text = self.text.replace("X", value)
+            self.assertEqual(pipe_view(self.html.replace("X", value), text), text)
 
 
 if __name__ == "__main__":
