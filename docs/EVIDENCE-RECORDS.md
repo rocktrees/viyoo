@@ -42,3 +42,9 @@ These optional helpers read ordinary text locally. They make no trust, visibilit
 * `viyoo_ranked.ranked(text)` returns a snapshot digest, a numbered title and two to eight original label/value pairs. Requires a unique rank title of the form `#1: Item`, one label ending with a colon per field and its value on the next line. Blanks terminate the block. Missing, duplicate or complex fields can prevent recovery. Treat an unavailable value literally. Never use another entry to supply it. The reader provides no subject, date or interpretation.
 
 Both readers decline inputs over three million characters or 20,000 nonempty lines. Character offsets refer to the original string. Run `python3 -B -m unittest discover -s tests/smoke` to verify boundaries and parity-related client behavior.
+
+## Numeric field runs
+
+`viyoo_fields.numeric_runs(text)` indexes two to sixteen consecutive pairs separated by one empty line. Each pair has a short label and a simple unsigned number, percentage or currency amount. Each run carries a SHA-256 digest of the UTF-8 input. The label and value spans use Python string offsets into that input. Repeated labels within the run invalidate it. The `repeated` tuple marks labels that also appear on other short lines after case and whitespace normalization. Keep those separate for review.
+
+This is an optional index. The normal browser response stays unchanged. Preserve the surrounding text for units, exceptions and applicability. A label followed by a number can be navigation, an unrelated count or a rating. The reader makes no decision about meaning or factual accuracy.
