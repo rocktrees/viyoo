@@ -6,19 +6,18 @@ async function read() {
   return JSON.parse((await lines.next()).value);
 }
 
-async function start() {
-  const { url, html } = await read();
-  const origin = new URL(url).origin;
-  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
+async function render(browser, { url, html }, origin) {
+  const ctx = await browser.newContext({
+    serviceWorkers: "block", permissions: [], acceptDownloads: false,
+  });
   try {
-    const ctx = await browser.newContext({
-      serviceWorkers: "block", permissions: [], acceptDownloads: false,
-    });
     let first = true;
     let failed = false;
+    let finished = false;
     let chain = Promise.resolve();
     const page = await ctx.newPage();
     await ctx.route("**/*", async route => {
+      if (finished) return route.abort();
       const req = route.request();
       const u = new URL(req.url());
       const kind = req.resourceType();
@@ -50,13 +49,32 @@ async function start() {
     await page.waitForFunction(() => document.body?.innerText.trim().length >= 350,
                                null, { timeout: 15000 });
     await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    finished = true;
     await chain;
     if (failed || page.url() !== url) throw Error();
     const body = await page.evaluate(() => {
       document.querySelectorAll("script,style,template,noscript,iframe,svg").forEach(n => n.remove());
       return document.documentElement.outerHTML;
     });
-    await new Promise(resolve => process.stdout.write(JSON.stringify({ html: body }) + "\n", resolve));
+    return body;
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function start() {
+  const count = Number(process.env.VIYOO_SHELL_COUNT ?? "1");
+  if (!Number.isInteger(count) || count < 1 || count > 16) throw Error("batch size");
+  let doc = await read();
+  const origin = new URL(doc.url).origin;
+  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
+  try {
+    for (let i = 0; i < count; i++) {
+      if (i) doc = await read();
+      if (new URL(doc.url).origin !== origin) throw Error("mixed origins");
+      const html = await render(browser, doc, origin);
+      await new Promise(resolve => process.stdout.write(JSON.stringify({ html }) + "\n", resolve));
+    }
   } finally {
     await browser.close();
   }

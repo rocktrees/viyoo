@@ -215,3 +215,28 @@ def match_row(records, quote):
         r for r in records if fields == [v.casefold() for v in r["fields"].values()]
     ]
     return found[0] if len(found) == 1 else None
+
+
+def pipe_view(html, ordinary):
+    """Optional evidence view. Change only tabs separating witnessed, unique row cells."""
+    records = extract(html, ordinary)
+    if not records:
+        return ordinary
+    rows = {}
+    for record in records:
+        cells = list(record["fields"].values())
+        line = "\t".join(cells)
+        if "|" in line or line in rows:
+            rows[line] = None
+        else:
+            rows[line] = " | ".join(cells)
+    lines = ordinary.splitlines(keepends=True)
+    positions = {}
+    for i, line in enumerate(lines):
+        key = line.rstrip("\r\n")
+        if rows.get(key):
+            positions[key] = i if key not in positions else None
+    for key, i in positions.items():
+        if i is not None:
+            lines[i] = rows[key] + lines[i][len(key):]
+    return "".join(lines)

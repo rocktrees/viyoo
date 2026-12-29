@@ -82,16 +82,55 @@ def unpack(response, types):
     return raw, mime
 
 
+def _fresh_until(headers, start, now):
+    """Only explicitly fresh, anonymous static assets for this one crawl."""
+    directives = [
+        item.strip().lower()
+        for value in headers.get_all("Cache-Control", [])
+        for item in value.split(",")
+    ]
+    ages = [x for x in directives if x.startswith("max-age=")]
+    if (
+        len(ages) != 1
+        or not re.fullmatch(r"max-age=[0-9]{1,10}", ages[0])
+        or any(
+            x not in ("public", "immutable", "must-revalidate", ages[0])
+            for x in directives
+        )
+        or any(k in headers for k in ("Set-Cookie", "Pragma", "Content-Range"))
+        or any(
+            x.strip().lower() != "accept-encoding"
+            for value in headers.get_all("Vary", [])
+            for x in value.split(",")
+        )
+        or len(headers.get_all("Date", [])) != 1
+        or len(headers.get_all("Age", [])) > 1
+        or not re.fullmatch("[0-9]{1,10}", headers.get("Age", "0"))
+    ):
+        return 0
+    try:
+        stamp = parsedate_to_datetime(headers["Date"])
+        if stamp.tzinfo is None or stamp.timestamp() > now + 5:
+            return 0
+        age = max(0, now - stamp.timestamp(), int(headers.get("Age", "0")))
+        return start + min(600, int(ages[0][8:]) - age)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return 0
+
+
 class Guard:
     """One per crawl. Serialize requests per origin and share cooldowns within the crawl."""
 
-    def __init__(self, authorize, agent, *, clock=time.time, client=None):
+    def __init__(
+        self, authorize, agent, *, clock=time.time, client=None, reuse_assets=False
+    ):
         self.authorize = authorize
         self.agent = agent
         self.clock = clock
         self.client = client or urllib.request.build_opener(
             Exact, urllib.request.ProxyHandler({})
         )
+        self.assets = {} if reuse_assets else None
         self.until = {}
         self.locks = {}
         self.lock = threading.Lock()
@@ -130,6 +169,16 @@ class Guard:
             for hop in range(3):
                 if self.until.get(key, 0) > self.clock():
                     raise Stop("cooldown")
+                cache_key = (url, types)
+                if types != DOCUMENT and self.assets is not None:
+                    with self.lock:
+                        entry = self.assets.get(cache_key)
+                    if entry and entry[0] > self.clock():
+                        if not self.authorize(url, cached=True):
+                            raise Stop("policy")
+                        if entry[0] > self.clock():
+                            counters["asset_hits"] = counters.get("asset_hits", 0) + 1
+                            return entry[1], entry[2]
                 if not self.authorize(url):
                     raise Stop("policy")
                 req = urllib.request.Request(
@@ -142,6 +191,7 @@ class Guard:
                     },
                 )
                 counters["requests"] = counters.get("requests", 0) + 1
+                start = self.clock()
                 try:
                     response = self.client.open(req, timeout=15)
                 except urllib.error.HTTPError as exc:
@@ -189,6 +239,21 @@ class Guard:
                         raise Stop("challenge")
                     raw, mime = unpack(response, types)
                     if types != DOCUMENT:
+                        if self.assets is not None:
+                            now = self.clock()
+                            until = _fresh_until(h, start, now)
+                            if until > now:
+                                with self.lock:
+                                    for k in list(self.assets):
+                                        if self.assets[k][0] <= now:
+                                            del self.assets[k]
+                                    if (
+                                        len(self.assets) < 24
+                                        and len(raw)
+                                        + sum(len(e[1]) for e in self.assets.values())
+                                        <= 7_500_000
+                                    ):
+                                        self.assets[cache_key] = (until, raw, mime)
                         return raw, mime
                     html = raw.decode(h.get_content_charset() or "utf-8", "strict")
                     if len(html.encode()) > 3_000_000:
@@ -251,7 +316,7 @@ class PublicPolicy:
             return None
         return policy
 
-    def allowed(self, url):
+    def allowed(self, url, *, cached=False):
         key = checked(url).hostname
         if not self.public(url):
             return False
@@ -273,5 +338,6 @@ class PublicPolicy:
             delay = max(delay, rate.seconds / rate.requests)
         if delay > 30:
             return False
-        self.wait(key, delay)
+        if not cached:
+            self.wait(key, delay)
         return True

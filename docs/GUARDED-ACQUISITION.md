@@ -43,3 +43,11 @@ python3 -B tests/smoke/blood_parity.py /path/to/upstream /path/to/viyoo
 ```
 
 Use the [passage index](PASSAGE-INDEX.md) for prose citations with separate heading and question spans.
+
+## Optional reuse within a batch
+
+By default each shell runs alone. For a short sequence of already permitted, same-origin shells, supply `Guard(policy.allowed, agent, reuse_assets=True)` with a single PublicPolicy. This rechecks policy and cooldowns on each hit, skips pacing only for a local hit, and caches at most 24 static resources totaling 7.5 MB for at most ten minutes. Reuse requires explicit remaining freshness. Documents still go to the network and each page keeps its original asset budget. A custom authorization callback must support the keyword argument `cached=True` and enforce all access checks.
+
+Set `VIYOO_SHELL_COUNT` to the exact batch size (1 through 16) only inside the isolated browser. Send the next document after receiving the previous DOM. Each page gets a new browser context. The process and guard must be discarded at the first failure or at batch end. Keep hard external time and resource limits. Shared processes are unsuitable across trust boundaries.
+
+For comparing historical table quotations, `viyoo_structure.pipe_view(html, ordinary)` returns a separate string. Only exact tab-separated body lines with unique, complete row evidence get pipe separators. This is a derived display format. Keep the original text, source URL and title, and recheck the complete decision set. Two unrelated pages can share a row.
