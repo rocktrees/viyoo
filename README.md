@@ -331,3 +331,5 @@ pool, servers, MCP, agent and saved scripts still need Unix process support.
 
 Viyoo builds on the work of [Context.dev](https://github.com/context-dot-dev/blood-browser)
 and the Blood Browser contributors. The original copyright and license are preserved.
+
+See [guarded public acquisition and witnessed table rows](docs/GUARDED-ACQUISITION.md) for optional client tools.
