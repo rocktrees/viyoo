@@ -36,6 +36,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check optional extraction clients
+        run: python3 -B -m unittest discover -s tests/smoke -p 'test_*.py'
+
       # install.sh expects roughly 20 GiB of RAM plus swap for compilation. This
       # only adds swap on the hosted runner; it neither deletes runner software
       # nor changes existing swap.

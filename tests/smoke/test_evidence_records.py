@@ -56,6 +56,15 @@ class RecordTests(unittest.TestCase):
                 )
             )
 
+    def test_signed_and_fractional_quantities(self):
+        for literal in ("-5", "−5", "+5", ".5"):
+            index = Index(f"Reading was {literal} units under load.")
+            self.assertFalse(list(records(index, lambda _: {"value": ("body", "5")})))
+            self.assertEqual(
+                len(list(records(index, lambda _, v=literal: {"value": ("body", v)}))),
+                1,
+            )
+
     def test_duplicate_body_or_scope(self):
         for text in ("## Scope\nBody\n## B\nBody", "## Scope\nBody\n## Scope\nOther"):
             self.assertFalse(

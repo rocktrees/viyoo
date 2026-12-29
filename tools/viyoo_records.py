@@ -38,9 +38,10 @@ def _find(scope, value):
         after and after[0].isalnum() and match.group()[-1].isalnum()
     ):
         return None
-    if (match.group()[0].isdigit() and re.search(r"\d[.,–—/-]$", before)) or (
-        match.group()[-1].isdigit() and re.match(r"[.,–—/-]\d", after)
-    ):
+    # A sign or leading decimal is part of a quantity. Never flip its meaning.
+    if match.group()[0].isdigit() and re.search(r"(?:[+−-]|[.]|\d[,–—/])$", before):
+        return None
+    if match.group()[-1].isdigit() and re.match(r"[.,–—/-]\d", after):
         return None
     return Span(scope.start + a, scope.start + b, match.group())
 
