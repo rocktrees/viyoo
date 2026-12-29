@@ -41,3 +41,5 @@ python3 -B tests/smoke/test_guarded_acquisition.py
 node --check tools/viyoo_offline.cjs
 python3 -B tests/smoke/blood_parity.py /path/to/upstream /path/to/viyoo
 ```
+
+Use the [passage index](PASSAGE-INDEX.md) for prose citations with separate heading and question spans.
