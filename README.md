@@ -8,6 +8,8 @@ Viyoo is an independently maintained fork of [Blood Browser](https://github.com/
 by Context.dev and its contributors. The executable is still named `blood-browser`
 so existing scripts can use it.
 
+[How to scrape with Viyoo](docs/SCRAPING.md) covers public page access, static extraction, isolated JavaScript recovery and evidence checks.
+
 ## Try Viyoo
 
 Build from source on Linux or macOS. Run `doctor` first to check dependencies.
