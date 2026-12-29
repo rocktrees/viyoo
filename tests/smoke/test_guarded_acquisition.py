@@ -137,6 +137,49 @@ class Acquisition(unittest.TestCase):
         wait.assert_called_with("public.example", 9)
         self.client.open.assert_called_once()
 
+    def test_opt_in_asset_schedule(self):
+        origin = "https://public.example"
+        for enabled, timing, expected in [
+            (False, "", 3.5),
+            (True, "", 0.5),
+            (True, "Crawl-delay: 8", 8),
+            (True, "Crawl-delay: 1.5", 3.5),
+            (True, "Request-rate: 2/12", 6),
+            (True, "Request-rate: 4/1", 3.5),
+        ]:
+            with self.subTest(enabled=enabled, timing=timing):
+                wait = Mock()
+                policy = PublicPolicy(self.allow, wait, "Test", client=self.client)
+                guard = Guard(
+                    policy.allowed, "Test", client=self.client, pace_assets=enabled
+                )
+                robots = ("User-agent: *\nDisallow: /private\n" + timing).encode()
+                self.client.open.side_effect = [
+                    response(robots, url=origin + "/robots.txt", mime="text/plain"),
+                    response(),
+                    response(url=URL + ".js", mime="text/javascript"),
+                    response(),
+                ]
+                guard.fetch(URL, {})
+                guard.asset(URL, URL + ".js", "script", {})
+                guard.fetch(URL, {})
+                self.assertEqual(
+                    [c.args[1] for c in wait.call_args_list],
+                    [3.5, max(expected, 3.5), expected, max(expected, 3.5)],
+                )
+                with self.assertRaisesRegex(Stop, "policy"):
+                    guard.asset(URL, origin + "/private.js", "script", {})
+
+    def test_no_asset_speedup_on_missing_robots(self):
+        wait = Mock()
+        policy = PublicPolicy(self.allow, wait, "Test", client=self.client)
+        guard = Guard(policy.allowed, "Test", client=self.client, pace_assets=True)
+        self.client.open.side_effect = [
+            error(404), response(url=URL + ".css", mime="text/css")
+        ]
+        guard.asset(URL, URL + ".css", "stylesheet", {})
+        self.assertEqual([c.args[1] for c in wait.call_args_list], [3.5, 3.5])
+
     def test_empty_shell_only(self):
         send = Mock()
         for html, text in (

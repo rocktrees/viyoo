@@ -122,7 +122,14 @@ class Guard:
     """One per crawl. Serialize requests per origin and share cooldowns within the crawl."""
 
     def __init__(
-        self, authorize, agent, *, clock=time.time, client=None, reuse_assets=False
+        self,
+        authorize,
+        agent,
+        *,
+        clock=time.time,
+        client=None,
+        reuse_assets=False,
+        pace_assets=False,
     ):
         self.authorize = authorize
         self.agent = agent
@@ -131,6 +138,7 @@ class Guard:
             Exact, urllib.request.ProxyHandler({})
         )
         self.assets = {} if reuse_assets else None
+        self.pace_assets = pace_assets
         self.until = {}
         self.locks = {}
         self.lock = threading.Lock()
@@ -179,7 +187,11 @@ class Guard:
                         if entry[0] > self.clock():
                             counters["asset_hits"] = counters.get("asset_hits", 0) + 1
                             return entry[1], entry[2]
-                if not self.authorize(url):
+                if types != DOCUMENT and self.pace_assets:
+                    allowed = self.authorize(url, asset=True)
+                else:
+                    allowed = self.authorize(url)
+                if not allowed:
                     raise Stop("policy")
                 req = urllib.request.Request(
                     url,
@@ -279,6 +291,7 @@ class PublicPolicy:
             Exact, urllib.request.ProxyHandler({})
         )
         self.cache = {}
+        self.asset_hosts = set()
         self.clock = clock
 
     def _robots(self, key):
@@ -307,6 +320,10 @@ class PublicPolicy:
                 if DENIAL.search(text) or ("<html" in text.casefold()):
                     return None
                 policy.parse(text.splitlines())
+                # Any timing hint, even one robotparser cannot interpret, keeps
+                # the standard host schedule. No speedup on missing robots.
+                if not re.search(r"crawl[-_ ]*delay|request[-_ ]*rate", text, re.I):
+                    self.asset_hosts.add(key)
         except urllib.error.HTTPError as exc:
             with exc:
                 if exc.code not in (404, 410) or exc.headers.get("Retry-After"):
@@ -316,7 +333,7 @@ class PublicPolicy:
             return None
         return policy
 
-    def allowed(self, url, *, cached=False):
+    def allowed(self, url, *, cached=False, asset=False):
         key = checked(url).hostname
         if not self.public(url):
             return False
@@ -330,7 +347,8 @@ class PublicPolicy:
             or not policy.can_fetch(self.agent, url)
         ):
             return False
-        delay = max(3.5, policy.crawl_delay(self.agent) or 0)
+        floor = 0.5 if asset and key in self.asset_hosts else 3.5
+        delay = max(floor, policy.crawl_delay(self.agent) or 0)
         rate = policy.request_rate(self.agent)
         if rate:
             if rate.requests <= 0:
