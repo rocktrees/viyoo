@@ -33,3 +33,12 @@ When ordinary text misses an expandable answer, call `viyoo_faq.faq_pairs(html)`
 This narrow reader requires a unique native details/summary in main or article and an identical question and answer in FAQPage JSON-LD after whitespace normalization. The two representations come from one publisher. They cannot corroborate truth or prove rendered visibility. Known hidden content, nested disclosures, unsupported elements, mismatches and ambiguous markup can suppress output. No JavaScript, stylesheet evaluation or extra requests. Inputs over 3 million characters and documents with more than 128 disclosures or 64 matching script blocks are declined.
 
 Run `python3 -B tests/smoke/test_faq.py` for agreement, duplicate, hidden-content and scope tests.
+
+## Listing and ranked-item evidence
+
+These optional helpers read ordinary text locally. They make no trust, visibility, navigation or publication decisions. Keep the original text as the primary representation.
+
+* `viyoo_cards.listings(text)` returns a description-offset index of repeated four-line cards. At least three distinct, unambiguous alphanumeric catalog keys must recur in the title and description of their own card, followed by two short metadata lines. Repeated keys are left out. Blank layout lines are allowed. A card can still contain a useful fact. Applications must check its actual contents before routing it.
+* `viyoo_ranked.ranked(text)` returns a snapshot digest, a numbered title and two to eight original label/value pairs. Requires a unique rank title of the form `#1: Item`, one label ending with a colon per field and its value on the next line. Blanks terminate the block. Missing, duplicate or complex fields can prevent recovery. Treat an unavailable value literally. Never use another entry to supply it. The reader provides no subject, date or interpretation.
+
+Both readers decline inputs over three million characters or 20,000 nonempty lines. Character offsets refer to the original string. Run `python3 -B -m unittest discover -s tests/smoke` to verify boundaries and parity-related client behavior.
