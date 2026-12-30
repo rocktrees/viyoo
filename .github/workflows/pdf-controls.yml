@@ -1,0 +1,30 @@
+name: PDF controls
+on:
+  pull_request:
+    paths:
+      - 'adapters/pdf/**'
+      - '.github/workflows/pdf-controls.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: adapters/pdf
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned wheel
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pdf"
+          "$RUNNER_TEMP/pdf/bin/python" -m pip install --only-binary=:all: --require-hashes -r requirements.txt
+      - name: Run regression suite and report aggregate measurements
+        run: |
+          "$RUNNER_TEMP/pdf/bin/python" -B -m unittest -v
+          "$RUNNER_TEMP/pdf/bin/python" -B benchmark.py
